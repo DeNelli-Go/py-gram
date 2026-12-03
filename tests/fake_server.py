@@ -36,6 +36,7 @@ class FakeServer:
         self.acked: List[int] = []
         self.bad_salt_once = False
         self.updates_with_next = False
+        self.push_with_next: List[bytes] = []  # extra payloads pushed with the next response
         self.legacy_padding = False
         self.handlers = {}  # request class -> fn(request) -> TL object | (code, message)
         self.inits = 0
@@ -195,9 +196,13 @@ class FakeServer:
         elif isinstance(obj, functions.messages.ReceivedQueue):
             vec = struct.pack("<I", VECTOR_ID) + struct.pack("<i", 3) + b"".join(struct.pack("<q", x) for x in (7, -8, 9))
             out.append(struct.pack("<Iq", 0xF35C6D01, mid) + struct.pack("<I", 0x3072CFA1) + w_bytes(gzip.compress(vec)))
-        if self.updates_with_next:
-            self.updates_with_next = False
-            msgs = [(self._mid(), 1, o) for o in out] + [(self._mid(), 1, types.UpdatesTooLong().write())]
+        if self.updates_with_next or self.push_with_next:
+            extra = list(self.push_with_next)
+            self.push_with_next = []
+            if self.updates_with_next:
+                self.updates_with_next = False
+                extra.append(types.UpdatesTooLong().write())
+            msgs = [(self._mid(), 1, o) for o in out] + [(self._mid(), 1, o) for o in extra]
             cont = struct.pack("<Ii", 0x73F1F8DC, len(msgs)) + b"".join(
                 struct.pack("<qii", m, s, len(b)) + b for m, s, b in msgs)
             out = [cont]
