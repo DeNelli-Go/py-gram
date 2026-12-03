@@ -14,7 +14,7 @@ from .errors import ConnectionLost, FloodWait, PygramError, RPCError
 from .methods import Methods
 from .raw import functions, types
 from .session import MsgIds, Session, authorize
-from .storage import FileStorage, MemoryStorage, Storage
+from .storage import EncryptedStorage, FileStorage, MemoryStorage, Storage
 from .updates import UpdateTracker, get_difference
 
 DC_ADDRESSES = {
@@ -41,6 +41,7 @@ class Client(Methods):
                  phone_number: Optional[str] = None, workdir: str = ".", in_memory: bool = False,
                  test_mode: bool = False, sleep_threshold: int = 10, max_retries: int = 3,
                  server: Optional[Tuple[str, int]] = None, storage: Optional[Storage] = None,
+                 passphrase: str = "",
                  device_model: str = "", system_version: str = "", app_version: str = "",
                  lang_code: str = "en", keys=None):
         self.name = name
@@ -52,7 +53,14 @@ class Client(Methods):
         self.sleep_threshold = sleep_threshold
         self.max_retries = max_retries
         self.server = server  # overrides the address of every DC, for tests and proxies
-        self.storage = storage or (MemoryStorage() if in_memory else FileStorage(name, workdir))
+        if storage is None:
+            if in_memory:
+                storage = MemoryStorage()
+            elif passphrase:
+                storage = EncryptedStorage(name, workdir, passphrase)
+            else:
+                storage = FileStorage(name, workdir)
+        self.storage = storage
         self.device_model = device_model or platform.node() or "Pygram"
         self.system_version = system_version or f"{platform.system()} {platform.release()}"
         self.app_version = app_version or f"Pygram {__version__}"
