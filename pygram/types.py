@@ -107,29 +107,35 @@ class PhotoSize(Object):
 
 
 class Photo(Object):
-    _attrs = ("file_id", "width", "height", "file_size", "date", "sizes")
+    _attrs = ("file_id", "width", "height", "file_size", "date", "sizes",
+              "access_hash", "dc_id", "file_reference", "thumb")
 
     @classmethod
     def from_raw(cls, p) -> "Photo":
         sizes = [PhotoSize.from_raw(s) for s in p.sizes if hasattr(s, "type") or hasattr(s, "sizes")]
         big = max(sizes, key=lambda s: s.size, default=None)
         return cls(file_id=str(p.id), width=big.width if big else 0, height=big.height if big else 0,
-                   file_size=big.size if big else 0, date=p.date, sizes=sizes)
+                   file_size=big.size if big else 0, date=p.date, sizes=sizes,
+                   access_hash=p.access_hash, dc_id=p.dc_id, file_reference=p.file_reference,
+                   thumb=big.type if big else "")
 
 
 class Document(Object):
-    _attrs = ("file_id", "file_name", "mime_type", "file_size", "date", "thumbs")
+    _attrs = ("file_id", "file_name", "mime_type", "file_size", "date", "thumbs",
+              "access_hash", "dc_id", "file_reference")
 
     @classmethod
     def from_raw(cls, d) -> "Document":
         name = next((a.file_name for a in d.attributes if isinstance(a, raw.DocumentAttributeFilename)), None)
         thumbs = [PhotoSize.from_raw(s) for s in (d.thumbs or []) if hasattr(s, "type") or hasattr(s, "sizes")]
         return cls(file_id=str(d.id), file_name=name, mime_type=d.mime_type, file_size=d.size,
-                   date=d.date, thumbs=thumbs)
+                   date=d.date, thumbs=thumbs, access_hash=d.access_hash, dc_id=d.dc_id,
+                   file_reference=d.file_reference)
 
 
 class Video(Object):
-    _attrs = ("file_id", "width", "height", "duration", "file_name", "mime_type", "file_size", "thumbs")
+    _attrs = ("file_id", "width", "height", "duration", "file_name", "mime_type", "file_size", "thumbs",
+              "access_hash", "dc_id", "file_reference")
 
     @classmethod
     def from_raw(cls, d) -> "Video":
@@ -138,11 +144,13 @@ class Video(Object):
         thumbs = [PhotoSize.from_raw(s) for s in (d.thumbs or []) if hasattr(s, "type") or hasattr(s, "sizes")]
         return cls(file_id=str(d.id), width=attr.w if attr else 0, height=attr.h if attr else 0,
                    duration=attr.duration if attr else 0, file_name=name, mime_type=d.mime_type,
-                   file_size=d.size, thumbs=thumbs)
+                   file_size=d.size, thumbs=thumbs, access_hash=d.access_hash, dc_id=d.dc_id,
+                   file_reference=d.file_reference)
 
 
 class Audio(Object):
-    _attrs = ("file_id", "duration", "performer", "title", "file_name", "mime_type", "file_size")
+    _attrs = ("file_id", "duration", "performer", "title", "file_name", "mime_type", "file_size",
+              "access_hash", "dc_id", "file_reference")
 
     @classmethod
     def from_raw(cls, d) -> "Audio":
@@ -150,17 +158,19 @@ class Audio(Object):
         name = next((a.file_name for a in d.attributes if isinstance(a, raw.DocumentAttributeFilename)), None)
         return cls(file_id=str(d.id), duration=attr.duration if attr else 0,
                    performer=getattr(attr, "performer", None), title=getattr(attr, "title", None),
-                   file_name=name, mime_type=d.mime_type, file_size=d.size)
+                   file_name=name, mime_type=d.mime_type, file_size=d.size, access_hash=d.access_hash,
+                   dc_id=d.dc_id, file_reference=d.file_reference)
 
 
 class Voice(Object):
-    _attrs = ("file_id", "duration", "mime_type", "file_size")
+    _attrs = ("file_id", "duration", "mime_type", "file_size", "access_hash", "dc_id", "file_reference")
 
     @classmethod
     def from_raw(cls, d) -> "Voice":
         attr = next((a for a in d.attributes if isinstance(a, raw.DocumentAttributeAudio)), None)
         return cls(file_id=str(d.id), duration=attr.duration if attr else 0,
-                   mime_type=d.mime_type, file_size=d.size)
+                   mime_type=d.mime_type, file_size=d.size, access_hash=d.access_hash, dc_id=d.dc_id,
+                   file_reference=d.file_reference)
 
 
 class Location(Object):
