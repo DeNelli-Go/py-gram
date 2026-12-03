@@ -18,6 +18,7 @@ An asynchronous Telegram MTProto client library for Python, in the style of Pyro
   - [`pygram/types.py`](pygram/types.py): friendly types (`User`, `Chat`, `Message`, `Photo`, `Document`, `Video`, `Audio`, `Voice`, `Location`, `MessageEntity`, `InlineKeyboardMarkup`, `CallbackQuery`, `Update`) folded from the raw constructors.
   - [`pygram/methods.py`](pygram/methods.py): the pyrogram-style method set on `Client`: `get_me`, `get_chat`, `send_message`, `edit_message_text`, `delete_messages`, `forward_messages`, `get_history`, `send_location`, `send_contact`, `send_photo`, `send_video`, `send_audio`, `send_voice`, `send_document`, `download_media`, `answer_callback_query`, `parse_update`.
   - [`pygram/media.py`](pygram/media.py): chunked media upload (`upload.saveFilePart` / `upload.saveBigFilePart` past 10 MB) and download (`upload.getFile`).
+  - [`pygram/updates.py`](pygram/updates.py): updates stream state (pts / qts / seq / date, persisted in the session), gap detection on every pushed update, and recovery through `updates.getDifference`.
   - [`pygram/storage`](pygram/storage): `FileStorage` (SQLite `.session` file) and `MemoryStorage`.
   - [`pygram/session`](pygram/session): the key exchange and the encrypted session (message ids and clock sync, sequence numbers, acknowledgements, containers, gzip, bad salt and bad message handling, pings).
 - [`compiler`](compiler): `update_schema.py` refreshes `schema.tl` from Telegram's public schema.
@@ -92,8 +93,9 @@ Checked by unit tests (`python -m pytest`, no network):
 - The `Client` against the fake server: bot login, phone login with code and a two-step password (the SRP proof is checked from the server side), a wrong password, `initConnection` sent once, flood wait slept and retried, a long flood wait raised, `PHONE_MIGRATE` moving to another DC, the session file keeping the key between runs, updates reaching handlers.
 - The high-level layer: type folding for users, chats, text and media messages, entities, inline keyboards (to raw and back) and updates; and the method wrappers (`get_me`, `send_message` with markup and preview flags, `edit_message_text`, `delete_messages`, `forward_messages`, `get_history`, `get_chat`, `answer_callback_query`) against the fake server.
 - Media: multi-part upload in order (small and big files), photo, video, audio and voice sends folding back into typed messages, and chunked downloads of photos and documents to bytes or a file.
+- Updates recovery: pts/seq gap detection on pushed updates (short, combined and too-long forms), automatic `updates.getDifference` catch-up that replays missed messages and updates through the handlers and follows `DifferenceSlice` pages to the final state.
 
-Not yet run against real accounts: `Client` login (needs an `api_id`). Not done yet: updates recovery (getDifference), encrypted storage, secret chats, proxy support, CDN downloads. The RSA_PAD path is checked against the fake server only, because the production DC 2 offered a key that uses the older padding.
+Not yet run against real accounts: `Client` login (needs an `api_id`). Not done yet: encrypted storage, secret chats, proxy support, CDN downloads. The RSA_PAD path is checked against the fake server only, because the production DC 2 offered a key that uses the older padding.
 
 ## Rules for apps built with it
 
