@@ -6,7 +6,7 @@ An asynchronous Telegram MTProto client library for Python, in the style of Pyro
 
 > Unofficial. Py-Gram is not affiliated with or endorsed by Telegram. It uses the Telegram API, so every app built with it must follow the [Telegram API Terms of Service](https://core.telegram.org/api/terms) and use its own `api_id` from [my.telegram.org](https://my.telegram.org).
 
-**Status: work in progress, built and tested in stages.** Stage 1 is done: the MTProto core. The high-level `Client`, types and methods, media, updates, storage and secret chats come next. See [What is tested](#what-is-tested) before relying on it.
+**Status: work in progress, built and tested in stages.** Stages 1 and 2 are done: the MTProto core, then the `Client` with login (code, two-step password, bot token), DC migration, flood-wait handling and session storage. Methods and types, media, updates recovery and secret chats come next. See [What is tested](#what-is-tested) before relying on it.
 
 ## Layout
 
@@ -14,6 +14,8 @@ An asynchronous Telegram MTProto client library for Python, in the style of Pyro
   - [`pygram/raw`](pygram/raw): the TL codec and the whole API surface of layer 225. Constructors are in `pygram.raw.types`, methods in `pygram.raw.functions`, grouped by namespace like Pyrogram (`functions.messages.SendMessage`, `types.InputPeerSelf`). Classes are built from `schema.tl` on first use.
   - [`pygram/crypto`](pygram/crypto): AES-256-IGE, the MTProto 2.0 key derivation, factoring of `pq`, RSA keys with both padding schemes.
   - [`pygram/connection`](pygram/connection): the TCP transport (intermediate framing).
+  - [`pygram/client.py`](pygram/client.py): `Client`: connect, log in, `invoke`, `send_message`, raw update handlers.
+  - [`pygram/storage`](pygram/storage): `FileStorage` (SQLite `.session` file) and `MemoryStorage`.
   - [`pygram/session`](pygram/session): the key exchange and the encrypted session (message ids and clock sync, sequence numbers, acknowledgements, containers, gzip, bad salt and bad message handling, pings).
 - [`compiler`](compiler): `update_schema.py` refreshes `schema.tl` from Telegram's public schema.
 - [`tests`](tests): unit tests plus an in-process fake Telegram server for the key exchange and sessions.
@@ -28,6 +30,22 @@ pip install -e .
 Python 3.10 or newer.
 
 ## Use it today
+
+```python
+import asyncio
+from pygram import Client
+
+
+async def main():
+    async with Client("me", api_id=12345, api_hash="...") as app:   # asks for phone and code on first run
+        await app.send_message("me", "Hello from Py-Gram")
+
+asyncio.run(main())
+```
+
+`Client(..., bot_token="123:abc")` logs in as a bot. `app.invoke(functions....)` calls any raw method; short `FLOOD_WAIT`s are slept (`sleep_threshold`), `*_MIGRATE_n` moves to the right data center, and dropped connections are reopened.
+
+The layer below, without `Client`:
 
 ```python
 import asyncio
@@ -64,7 +82,9 @@ Checked by unit tests (`python -m pytest`, no network):
 - AES-IGE against an independent implementation, key derivation, factoring, RSA key loading and padding shape.
 - The key exchange and a whole session against the fake server: agreement on key and salt, both padding schemes, fallback between them, refusal of an unknown key, ping, results, RPC errors and flood waits, gzip, containers with updates, acknowledgements, bad server salt, closing, damaged frames.
 
-Not done yet: the high-level client, login, media, updates recovery, storage, secret chats. The RSA_PAD path is checked against the fake server only, because the production DC 2 offered a key that uses the older padding.
+- The `Client` against the fake server: bot login, phone login with code and a two-step password (the SRP proof is checked from the server side), a wrong password, `initConnection` sent once, flood wait slept and retried, a long flood wait raised, `PHONE_MIGRATE` moving to another DC, the session file keeping the key between runs, updates reaching handlers.
+
+Not yet run against real accounts: `Client` login (needs an `api_id`). Not done yet: most high-level methods and types, media, updates recovery, encrypted storage, secret chats. The RSA_PAD path is checked against the fake server only, because the production DC 2 offered a key that uses the older padding.
 
 ## Rules for apps built with it
 
