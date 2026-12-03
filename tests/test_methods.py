@@ -29,10 +29,10 @@ async def logged_in(server):
     return app
 
 
-def msg(mid=1, text="hi", peer=None, from_id=None):
+def msg(mid=1, text="hi", peer=None, from_id=None, media=None):
     return types.Message(id=mid, peer_id=peer or types.PeerUser(user_id=42),
                          from_id=from_id or types.PeerUser(user_id=42), message=text,
-                         media=None, entities=[], reply_markup=None, reply_to=None,
+                         media=media, entities=[], reply_markup=None, reply_to=None,
                          date=1700000000, edit_date=None, via_bot_id=None)
 
 
