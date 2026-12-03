@@ -181,15 +181,16 @@ class TLObject:
     _ctor: Constructor
     QUALNAME = ""
 
-    def __init__(self, **kwargs: Any):
-        names = {p.name for p in self._ctor.params if not p.is_flags}
+    def __init__(__tl_self, **kwargs: Any):  # "self" is also a TL field name (user.self)
+        obj = __tl_self
+        names = {p.name for p in obj._ctor.params if not p.is_flags}
         for k in kwargs:
             if k not in names:
-                raise TypeError(f"{self.QUALNAME} has no field {k!r}")
-        for p in self._ctor.params:
+                raise TypeError(f"{obj.QUALNAME} has no field {k!r}")
+        for p in obj._ctor.params:
             if p.is_flags:
                 continue
-            setattr(self, p.name, kwargs.get(p.name, self._default(p)))
+            setattr(obj, p.name, kwargs.get(p.name, obj._default(p)))
 
     @staticmethod
     def _default(p: Param):
@@ -307,8 +308,13 @@ def write_value(typ: str, v: Any) -> bytes:
         return head + struct.pack("<i", len(v)) + b"".join(write_value(inner, x) for x in v)
     # any other type is an object, boxed unless the schema type is lowercase (bare)
     if isinstance(v, TLObject):
-        return v.write() if typ[0].isupper() or typ in ("!X",) else v.write_bare()
+        return v.write() if _boxed(typ) else v.write_bare()
     raise TypeError(f"cannot write {type(v).__name__} as {typ}")
+
+
+def _boxed(typ: str) -> bool:
+    """A type is boxed when its last name part is capitalised, so ``auth.SentCodeType`` is boxed."""
+    return typ == "!X" or typ.rsplit(".", 1)[-1][:1].isupper()
 
 
 def read_value(typ: str, r: Reader) -> Any:
@@ -345,7 +351,7 @@ def read_value(typ: str, r: Reader) -> Any:
                 raise ValueError(f"expected vector id, got 0x{cid:08x}")
         n = r.int()
         return [read_value(m.group(1), r) for _ in range(n)]
-    if typ[0].islower():  # bare type: the constructor is fixed by the name
+    if not _boxed(typ):  # bare type: the constructor is fixed by the name
         c = schema().by_name.get((False, typ))
         if c is None:
             raise ValueError(f"unknown bare type {typ}")
