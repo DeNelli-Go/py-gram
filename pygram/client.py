@@ -15,6 +15,7 @@ from .methods import Methods
 from .raw import functions, types
 from .session import MsgIds, Session, authorize
 from .storage import FileStorage, MemoryStorage, Storage
+from .updates import UpdateTracker, get_difference
 
 DC_ADDRESSES = {
     1: ("149.154.175.53", 443),
@@ -64,6 +65,8 @@ class Client(Methods):
         self._initialised = False
         self._lock = asyncio.Lock()
         self._tasks: set = set()
+        self.update_tracker = UpdateTracker(self.storage)
+        self._recovering = False
 
     # ---- connection ----
 
@@ -261,12 +264,37 @@ class Client(Methods):
         return deco
 
     async def _on_raw_update(self, obj) -> None:
+        if self.update_tracker.feed(obj) and self.me is not None:
+            self._schedule_recovery()
+        await self._dispatch(obj)
+
+    async def _dispatch(self, obj) -> None:
         for cb, pred in list(self._handlers):
             if pred is not None and not pred(obj):
                 continue
             t = asyncio.get_running_loop().create_task(_call(cb, obj))
             self._tasks.add(t)
             t.add_done_callback(self._tasks.discard)
+
+    def _schedule_recovery(self) -> None:
+        if self._recovering:
+            return
+        self._recovering = True
+
+        async def run():
+            try:
+                await self.recover_updates()
+            finally:
+                self._recovering = False
+
+        t = asyncio.get_running_loop().create_task(run())
+        self._tasks.add(t)
+        t.add_done_callback(self._tasks.discard)
+
+    async def recover_updates(self) -> int:
+        """Fetch and replay missed updates with ``updates.getDifference``."""
+        async with self._lock:
+            return await get_difference(self)
 
 
 async def _call(cb, obj):
