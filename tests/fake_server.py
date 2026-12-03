@@ -37,6 +37,8 @@ class FakeServer:
         self.bad_salt_once = False
         self.updates_with_next = False
         self.legacy_padding = False
+        self.handlers = {}  # request class -> fn(request) -> TL object | (code, message)
+        self.inits = 0
         self._srv = None
         self._seq = 0
         self._last_mid = 0
@@ -172,9 +174,19 @@ class FakeServer:
         if isinstance(obj, types.MsgsAck):
             self.acked += obj.msg_ids
             return
+        while isinstance(obj, (functions.InvokeWithLayer, functions.InitConnection)):
+            self.inits += isinstance(obj, functions.InitConnection)
+            obj = obj.query
         self.seen.append(obj)
         out = []
-        if isinstance(obj, functions.Ping):
+        h = self.handlers.get(type(obj))
+        if h is not None:
+            r = h(obj)
+            if isinstance(r, tuple):
+                out.append(struct.pack("<Iq", 0xF35C6D01, mid) + struct.pack("<I", 0x2144CA19) + struct.pack("<i", r[0]) + w_bytes(r[1].encode()))
+            else:
+                out.append(self._result(mid, r.write() if hasattr(r, "write") else r))
+        elif isinstance(obj, functions.Ping):
             out.append(types.Pong(msg_id=mid, ping_id=obj.ping_id).write())
         elif isinstance(obj, functions.help.GetNearestDc):
             out.append(self._result(mid, types.NearestDc(country="IN", this_dc=2, nearest_dc=4).write()))
