@@ -99,3 +99,15 @@ def test_namespaces_resolve_and_complain():
     assert types.messages.Dialogs  # nested namespace on the types side
     with pytest.raises(AttributeError):
         functions.messages.NoSuchThing
+
+
+def test_a_field_named_self_does_not_clash_with_the_constructor_argument():
+    from pygram.raw import loads, types
+    u = types.User(id=1, self=True, first_name="A")
+    assert loads(u.write()).self is True
+
+
+def test_namespaced_boxed_field_type_round_trips():
+    from pygram.raw import loads, types
+    s = types.auth.SentCode(type=types.auth.SentCodeTypeApp(length=5), phone_code_hash="H")
+    assert loads(s.write()).type.length == 5
