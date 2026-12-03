@@ -11,6 +11,7 @@ from . import LAYER, __version__
 from .connection import Transport
 from .crypto.srp import compute_check
 from .errors import ConnectionLost, FloodWait, PygramError, RPCError
+from .methods import Methods
 from .raw import functions, types
 from .session import MsgIds, Session, authorize
 from .storage import FileStorage, MemoryStorage, Storage
@@ -27,7 +28,7 @@ TEST_DC_ADDRESSES = {1: ("149.154.175.10", 443), 2: ("149.154.167.40", 443), 3: 
 Handler = Callable[[Any], Any]
 
 
-class Client:
+class Client(Methods):
     """A Telegram client, in the style of ``pyrogram.Client``::
 
         app = Client("me", api_id=1, api_hash="...")
@@ -223,18 +224,6 @@ class Client:
         await self.stop()
 
     # ---- high-level methods (the full set is built on top of invoke) ----
-
-    async def get_me(self) -> types.User:
-        self.me = (await self.invoke(functions.users.GetUsers(id=[types.InputUserSelf()])))[0]
-        return self.me
-
-    async def send_message(self, chat_id, text: str, reply_to_message_id: Optional[int] = None, **kw):
-        """Send a text message. ``chat_id`` may be ``"me"``, a user/chat id or an InputPeer."""
-        peer = await self.resolve_peer(chat_id)
-        reply = types.InputReplyToMessage(reply_to_msg_id=reply_to_message_id) if reply_to_message_id else None
-        return await self.invoke(functions.messages.SendMessage(
-            peer=peer, message=text, random_id=int.from_bytes(os.urandom(8), "big", signed=True),
-            reply_to=reply, **kw))
 
     async def resolve_peer(self, chat_id):
         if not isinstance(chat_id, (int, str)):
