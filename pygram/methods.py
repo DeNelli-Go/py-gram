@@ -8,8 +8,9 @@ from __future__ import annotations
 import time
 from typing import List, Optional, Union
 
+from .media import Source, download_file, upload_file
 from .raw import functions, types as raw
-from .types import Chat, InlineKeyboardMarkup, Message, Update, User
+from .types import Chat, InlineKeyboardMarkup, Message, Photo, Update, User
 
 
 def _messages_from_updates(updates) -> List[Message]:
@@ -132,6 +133,86 @@ class Methods:
         r = await self.invoke(functions.messages.SetBotCallbackAnswer(
             query_id=callback_query_id, message=text, alert=show_alert or None, cache_time=0))
         return bool(r)
+
+    # ---- media ----
+
+    async def _send_media(self, chat_id, media, caption: str = "", *,
+                          reply_to_message_id: Optional[int] = None,
+                          reply_markup: Optional[InlineKeyboardMarkup] = None) -> Message:
+        peer = await self.resolve_peer(chat_id)
+        r = await self.invoke(functions.messages.SendMedia(
+            peer=peer, media=media, message=caption,
+            random_id=int.from_bytes(__import__("os").urandom(8), "little", signed=True),
+            reply_to=raw.InputReplyToMessage(reply_to_msg_id=reply_to_message_id) if reply_to_message_id else None,
+            reply_markup=reply_markup.to_raw() if reply_markup else None))
+        msgs = _messages_from_updates(r)
+        if msgs:
+            return msgs[0]
+        return Message(id=0, date=int(time.time()), caption=caption or None)
+
+    async def send_photo(self, chat_id: Union[int, str], photo: Source, *, caption: str = "",
+                         reply_to_message_id: Optional[int] = None,
+                         reply_markup: Optional[InlineKeyboardMarkup] = None) -> Message:
+        """Send a photo from a path or bytes."""
+        file = await upload_file(self, photo)
+        return await self._send_media(chat_id, raw.InputMediaUploadedPhoto(file=file), caption,
+                                      reply_to_message_id=reply_to_message_id, reply_markup=reply_markup)
+
+    async def send_document(self, chat_id: Union[int, str], document: Source, *, caption: str = "",
+                            file_name: Optional[str] = None, mime_type: str = "application/octet-stream",
+                            attributes: Optional[list] = None) -> Message:
+        """Send any file as a document."""
+        file = await upload_file(self, document, file_name)
+        attrs = list(attributes or [])
+        if not any(isinstance(a, raw.DocumentAttributeFilename) for a in attrs):
+            attrs.append(raw.DocumentAttributeFilename(file_name=file.name))
+        media = raw.InputMediaUploadedDocument(file=file, thumb=None, mime_type=mime_type, attributes=attrs)
+        return await self._send_media(chat_id, media, caption)
+
+    async def send_video(self, chat_id: Union[int, str], video: Source, *, caption: str = "",
+                         duration: int = 0, width: int = 0, height: int = 0,
+                         file_name: Optional[str] = None, mime_type: str = "video/mp4") -> Message:
+        """Send a video (streamable)."""
+        file = await upload_file(self, video, file_name)
+        media = raw.InputMediaUploadedDocument(
+            file=file, thumb=None, mime_type=mime_type,
+            attributes=[raw.DocumentAttributeVideo(duration=duration, w=width, h=height),
+                        raw.DocumentAttributeFilename(file_name=file.name)])
+        return await self._send_media(chat_id, media, caption)
+
+    async def send_audio(self, chat_id: Union[int, str], audio: Source, *, caption: str = "",
+                         duration: int = 0, performer: Optional[str] = None, title: Optional[str] = None,
+                         file_name: Optional[str] = None, mime_type: str = "audio/mpeg") -> Message:
+        """Send a music track."""
+        file = await upload_file(self, audio, file_name)
+        media = raw.InputMediaUploadedDocument(
+            file=file, thumb=None, mime_type=mime_type,
+            attributes=[raw.DocumentAttributeAudio(duration=duration, voice=False, performer=performer, title=title),
+                        raw.DocumentAttributeFilename(file_name=file.name)])
+        return await self._send_media(chat_id, media, caption)
+
+    async def send_voice(self, chat_id: Union[int, str], voice: Source, *, caption: str = "",
+                         duration: int = 0, mime_type: str = "audio/ogg") -> Message:
+        """Send a voice note."""
+        file = await upload_file(self, voice)
+        media = raw.InputMediaUploadedDocument(
+            file=file, thumb=None, mime_type=mime_type,
+            attributes=[raw.DocumentAttributeAudio(duration=duration, voice=True)])
+        return await self._send_media(chat_id, media, caption)
+
+    async def download_media(self, message: Message, path: Optional[str] = None) -> bytes:
+        """Download the media of a :class:`~pygram.types.Message`; write to ``path`` when given."""
+        media = message.photo or message.video or message.audio or message.voice or message.document
+        if media is None:
+            raise ValueError("the message has no downloadable media")
+        file_ref = media.file_reference or b""
+        if isinstance(media, Photo):
+            location = raw.InputPhotoFileLocation(id=int(media.file_id), access_hash=media.access_hash or 0,
+                                                  file_reference=file_ref, thumb_size=media.thumb or "")
+        else:
+            location = raw.InputDocumentFileLocation(id=int(media.file_id), access_hash=media.access_hash or 0,
+                                                     file_reference=file_ref, thumb_size="")
+        return await download_file(self, location, path)
 
     # ---- updates ----
 
