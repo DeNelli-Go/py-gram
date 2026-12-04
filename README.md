@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo.png" width="160" alt="N-PY logo"></p>
+<p align="center"><img src="assets/3-logo.png" width="160" alt="N-PY logo"></p>
 
 # Py-Gram
 
