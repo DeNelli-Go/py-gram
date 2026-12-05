@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "py-gram"
+name = "pygram-org"
 version = "0.1.0"
 description = "An unofficial asyncio Telegram MTProto client for Python, with a Pyrogram-style API."
 readme = "README.md"
