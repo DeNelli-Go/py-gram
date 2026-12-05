@@ -2,7 +2,7 @@
 
 # py-gram
 
-An asyncio Telegram MTProto client for Python, with an API that will feel familiar if you've used Pyrogram. It talks to Telegram directly. The only dependency is `cryptography`.
+An unofficial asyncio Telegram MTProto client for Python, with an API that will feel familiar if you've used Pyrogram. It talks to Telegram directly. The only dependency is `cryptography`.
 
 I wrote it from Telegram's public protocol docs, one layer at a time: crypto and key exchange first, then sessions, then the client, then the nicer methods and types on top. It's still young. The protocol core, login and the main message and media methods are done and tested. Secret chats, proxies and CDN downloads aren't there yet.
 
