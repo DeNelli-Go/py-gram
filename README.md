@@ -11,10 +11,10 @@ Not affiliated with Telegram. Use your own `api_id` from [my.telegram.org](https
 ## Install
 
 ```sh
-pip install -e .
+pip install pygram-org
 ```
 
-Python 3.10 or newer.
+Python 3.10 or newer. The import name is `pygram`.
 
 ## Try it
 
