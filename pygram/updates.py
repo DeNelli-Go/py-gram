@@ -125,6 +125,9 @@ async def get_difference(client: "Client") -> int:
         for m in d.new_messages:
             await client._dispatch(types.UpdateNewMessage(message=m, pts=s.pts, pts_count=0))
             replayed += 1
+        for em in d.new_encrypted_messages:
+            await client._dispatch(types.UpdateNewEncryptedMessage(message=em, qts=s.qts))
+            replayed += 1
         for u in d.other_updates:
             await client._dispatch(u)
             replayed += 1
