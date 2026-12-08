@@ -4,7 +4,7 @@
 
 An unofficial asyncio Telegram MTProto client for Python, with an API that will feel familiar if you've used Pyrogram. It talks to Telegram directly. The only dependency is `cryptography`.
 
-I wrote it from Telegram's public protocol docs, one layer at a time: crypto and key exchange first, then sessions, then the client, then the nicer methods and types on top. It's still young. The protocol core, login and the main message and media methods are done and tested. Secret chats, proxies and CDN downloads aren't there yet.
+I wrote it from Telegram's public protocol docs, one layer at a time: crypto and key exchange first, then sessions, then the client, then the nicer methods and types on top. It's still young. The protocol core, login and the main message and media methods are done and tested. Secret chats work too. Proxies and CDN downloads aren't there yet.
 
 Not affiliated with Telegram. Use your own `api_id` from [my.telegram.org](https://my.telegram.org) and follow the [API terms](https://core.telegram.org/api/terms).
 
@@ -52,7 +52,9 @@ The client sleeps through short `FLOOD_WAIT` errors, follows `*_MIGRATE_n` to th
 - **Sessions**: a SQLite `.session` file, an in-memory store, or an encrypted store (`Client(..., passphrase="...")`, scrypt plus AES-256-GCM).
 - **Raw API**: all of layer 225. Types live in `pygram.raw.types`, requests in `pygram.raw.functions`, grouped by namespace the way Pyrogram does it. The classes are built from `schema.tl` the first time you use them.
 
-Not done yet: secret chats, proxy support, CDN downloads.
+- **Secret chats**: `start_secret_chat`, `accept_secret_chat`, `discard_secret_chat`, `send_secret_message`, `send_secret_typing`, `mark_secret_read`. MTProto 2.0 end to end encryption, safe-prime and public value checks, sequence numbers with gap and replay handling, and chat state kept in the session. Incoming messages and state changes reach your handlers as `SecretMessage` and `SecretChatEvent`. Text and service messages only for now, no secret media.
+
+Not done yet: proxy support, CDN downloads.
 
 ## Below the client
 
@@ -88,15 +90,16 @@ asyncio.run(main())
 | `pygram/session` | Key exchange and the encrypted session. |
 | `pygram/crypto` | AES-IGE, MTProto 2.0 key derivation, `pq` factoring, RSA. |
 | `pygram/connection` | TCP transport. |
+| `pygram/secret` | Secret chats: DH checks, message crypto, wire format, chat state. |
 | `pygram/media.py`, `updates.py` | Uploads and downloads, update state and recovery. |
 | `pygram/storage` | File, memory and encrypted session storage. |
 | `compiler` | `update_schema.py` refreshes `schema.tl` from Telegram's schema. |
 | `tests` | Unit tests and a fake Telegram server. |
-| `examples` | A ping against data center 2. |
+| `examples` | A ping against data center 2, and a secret chat echo. |
 
 ## Tests
 
-`python -m pytest` runs offline. Most of the suite talks to an in-process fake Telegram server: key exchange, sessions, bot and phone login, the SRP password proof (checked from the server side), flood waits, DC migration, uploads, downloads and update recovery. The TL codec, AES-IGE, key derivation and session encryption have their own tests.
+`python -m pytest` runs offline. Most of the suite talks to an in-process fake Telegram server: key exchange, sessions, bot and phone login, secret chat handshakes and sequencing, the SRP password proof (checked from the server side), flood waits, DC migration, uploads, downloads and update recovery. The TL codec, AES-IGE, key derivation and session encryption have their own tests.
 
 `PYGRAM_LIVE=1 python -m pytest tests/test_live.py` goes to the real data center 2: key exchange, encrypted ping and pong, and `help.getConfig` decoded through the generated classes.
 
