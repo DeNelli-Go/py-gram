@@ -13,6 +13,7 @@ from .crypto.srp import compute_check
 from .errors import ConnectionLost, FloodWait, PygramError, RPCError
 from .methods import Methods
 from .raw import functions, types
+from .secret.methods import SecretChats
 from .session import MsgIds, Session, authorize
 from .storage import EncryptedStorage, FileStorage, MemoryStorage, Storage
 from .updates import UpdateTracker, get_difference
@@ -29,7 +30,7 @@ TEST_DC_ADDRESSES = {1: ("149.154.175.10", 443), 2: ("149.154.167.40", 443), 3: 
 Handler = Callable[[Any], Any]
 
 
-class Client(Methods):
+class Client(Methods, SecretChats):
     """A Telegram client, in the style of ``pyrogram.Client``::
 
         app = Client("me", api_id=1, api_hash="...")
@@ -73,6 +74,7 @@ class Client(Methods):
         self._initialised = False
         self._lock = asyncio.Lock()
         self._tasks: set = set()
+        self._secret_init()
         self.update_tracker = UpdateTracker(self.storage)
         self._recovering = False
 
@@ -277,6 +279,7 @@ class Client(Methods):
         await self._dispatch(obj)
 
     async def _dispatch(self, obj) -> None:
+        await self._secret_update(obj)
         for cb, pred in list(self._handlers):
             if pred is not None and not pred(obj):
                 continue
