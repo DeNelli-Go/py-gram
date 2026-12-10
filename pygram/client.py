@@ -43,6 +43,7 @@ class Client(Methods, SecretChats):
                  test_mode: bool = False, sleep_threshold: int = 10, max_retries: int = 3,
                  server: Optional[Tuple[str, int]] = None, storage: Optional[Storage] = None,
                  passphrase: str = "", proxy: Optional[Union[str, Proxy]] = None,
+                 cdn_dcs: Optional[dict] = None,
                  device_model: str = "", system_version: str = "", app_version: str = "",
                  lang_code: str = "en", keys=None):
         self.name = name
@@ -55,6 +56,7 @@ class Client(Methods, SecretChats):
         self.max_retries = max_retries
         self.server = server  # overrides the address of every DC, for tests and proxies
         self.proxy = parse_proxy(proxy)  # SOCKS5 or HTTP CONNECT tunnel, None for a direct connection
+        self.cdn_dcs = dict(cdn_dcs or {})  # CDN data center id -> (host, port)
         if storage is None:
             if in_memory:
                 storage = MemoryStorage()
@@ -105,6 +107,29 @@ class Client(Methods, SecretChats):
         self.dc_id = dc_id
         self._initialised = False
         self.session.start()
+
+    async def download_cdn_file(self, redirect, out=None):
+        """Read a file from the CDN data center the server pointed us at.
+
+        A redirect only names a data center id, so the client needs its address:
+        pass ``cdn_dcs={2030: ("149.154.167.155", 443)}`` to the constructor.
+        The CDN session is authorized with the same api_id/api_hash and closed
+        again afterwards, leaving the main session untouched.
+        """
+        from .cdn import download_cdn
+
+        address = self.cdn_dcs.get(redirect.dc_id)
+        if address is None:
+            raise PygramError(f"the file lives on CDN data center {redirect.dc_id}; "
+                              "pass cdn_dcs={dc_id: (host, port)} to Client to follow the redirect")
+        host, port = address
+        transport, ids, result = await authorize(host, port, redirect.dc_id, keys=self.keys, proxy=self.proxy)
+        session = Session(transport, result.key, result.salt, ids, lambda update: None)
+        session.start()
+        try:
+            return await download_cdn(session.invoke, redirect, out=out)
+        finally:
+            await session.close()
 
     async def disconnect(self) -> None:
         for t in list(self._tasks):
