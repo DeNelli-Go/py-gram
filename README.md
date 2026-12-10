@@ -4,7 +4,7 @@
 
 An unofficial asyncio Telegram MTProto client for Python, with an API that will feel familiar if you've used Pyrogram. It talks to Telegram directly. The only dependency is `cryptography`.
 
-I wrote it from Telegram's public protocol docs, one layer at a time: crypto and key exchange first, then sessions, then the client, then the nicer methods and types on top. It's still young. The protocol core, login and the main message and media methods are done and tested. Secret chats and proxies work too. CDN downloads aren't there yet.
+I wrote it from Telegram's public protocol docs, one layer at a time: crypto and key exchange first, then sessions, then the client, then the nicer methods and types on top. It's still young. The protocol core, login and the main message and media methods are done and tested. Secret chats, proxies and CDN downloads work too.
 
 Not affiliated with Telegram. Use your own `api_id` from [my.telegram.org](https://my.telegram.org) and follow the [API terms](https://core.telegram.org/api/terms).
 
@@ -56,7 +56,7 @@ The client sleeps through short `FLOOD_WAIT` errors, follows `*_MIGRATE_n` to th
 
 - **Proxies**: SOCKS5 (with optional username and password) and HTTP CONNECT. Pass a URL to the client: `Client("me", api_id, api_hash, proxy="socks5://user:pass@127.0.0.1:1080")` or `proxy="http://127.0.0.1:8080"`. The tunnel wraps the plain TCP connection, so the key exchange, the session and secret chats run through it unchanged. A bare `host:port` is read as SOCKS5.
 
-Not done yet: CDN downloads.
+- **CDN downloads**: when the server answers with a CDN redirect, the file is read from that CDN data center with `upload.getCdnFile`, decrypted chunk by chunk (AES-256-CTR positioned by the offset in the file) and a `cdnFileReuploadNeeded` answer is answered with `upload.reuploadCdnFile`. A redirect only names a data center, so pass its address: `Client(..., cdn_dcs={2030: ("149.154.167.155", 443)})`.
 
 ## Below the client
 
@@ -94,6 +94,7 @@ asyncio.run(main())
 | `pygram/connection` | TCP transport. |
 | `pygram/secret` | Secret chats: DH checks, message crypto, wire format, chat state. |
 | `pygram/connection` | The framed TCP transport, plus the SOCKS5 and HTTP CONNECT proxies under it. |
+| `pygram/cdn.py` | CDN reads: file tokens, chunked `getCdnFile`, CTR decryption, reupload. |
 | `pygram/media.py`, `updates.py` | Uploads and downloads, update state and recovery. |
 | `pygram/storage` | File, memory and encrypted session storage. |
 | `compiler` | `update_schema.py` refreshes `schema.tl` from Telegram's schema. |
