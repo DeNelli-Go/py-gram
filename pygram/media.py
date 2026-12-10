@@ -54,7 +54,7 @@ async def download_file(client, location, out: Optional[Union[str, os.PathLike]]
     while True:
         f = await client.invoke(functions.upload.GetFile(location=location, offset=offset, limit=limit))
         if isinstance(f, raw.upload.FileCdnRedirect):
-            raise PygramError("CDN downloads are not supported yet")
+            return await client.download_cdn_file(f, out=out)
         chunks.append(f.bytes)
         offset += len(f.bytes)
         if len(f.bytes) < limit:
