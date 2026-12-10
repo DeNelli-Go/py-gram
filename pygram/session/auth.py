@@ -149,14 +149,14 @@ def auth_key_id(key: bytes) -> bytes:
     return sha1(key)[-8:]
 
 
-async def authorize(host: str, port: int, dc_id: int, keys: Optional[List[ServerKey]] = None):
+async def authorize(host: str, port: int, dc_id: int, keys: Optional[List[ServerKey]] = None, proxy=None):
     """Connect and run the key exchange, trying the other padding scheme when the
     server refuses the first. Returns (transport, ids, AuthResult)."""
     from ..errors import ConnectionLost, TransportError
 
     last: Optional[Exception] = None
     for legacy in (None, True, False):
-        t = await Transport.connect(host, port)
+        t = await Transport.connect(host, port, proxy=proxy)
         ids = MsgIds()
         try:
             return t, ids, await generate_auth_key(t, ids, dc_id, keys, legacy)
