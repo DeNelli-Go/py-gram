@@ -1,4 +1,4 @@
-"""TCP transport with MTProto's "intermediate" framing."""
+"""TCP transport with MTProto's "intermediate" framing, optionally through a proxy."""
 from __future__ import annotations
 
 import asyncio
@@ -19,9 +19,12 @@ class Transport:
         self._lock = asyncio.Lock()
 
     @classmethod
-    async def connect(cls, host: str, port: int, timeout: float = 10.0) -> "Transport":
+    async def connect(cls, host: str, port: int, timeout: float = 10.0, proxy=None) -> "Transport":
         try:
-            r, w = await asyncio.wait_for(asyncio.open_connection(host, port), timeout)
+            if proxy is not None:
+                r, w = await proxy.open(host, port, timeout)
+            else:
+                r, w = await asyncio.wait_for(asyncio.open_connection(host, port), timeout)
         except (OSError, asyncio.TimeoutError) as e:
             raise ConnectionLost(f"cannot connect to {host}:{port}: {e}") from e
         w.write(INIT)
