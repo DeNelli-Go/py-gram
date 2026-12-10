@@ -4,7 +4,7 @@
 
 An unofficial asyncio Telegram MTProto client for Python, with an API that will feel familiar if you've used Pyrogram. It talks to Telegram directly. The only dependency is `cryptography`.
 
-I wrote it from Telegram's public protocol docs, one layer at a time: crypto and key exchange first, then sessions, then the client, then the nicer methods and types on top. It's still young. The protocol core, login and the main message and media methods are done and tested. Secret chats work too. Proxies and CDN downloads aren't there yet.
+I wrote it from Telegram's public protocol docs, one layer at a time: crypto and key exchange first, then sessions, then the client, then the nicer methods and types on top. It's still young. The protocol core, login and the main message and media methods are done and tested. Secret chats and proxies work too. CDN downloads aren't there yet.
 
 Not affiliated with Telegram. Use your own `api_id` from [my.telegram.org](https://my.telegram.org) and follow the [API terms](https://core.telegram.org/api/terms).
 
@@ -54,7 +54,9 @@ The client sleeps through short `FLOOD_WAIT` errors, follows `*_MIGRATE_n` to th
 
 - **Secret chats**: `start_secret_chat`, `accept_secret_chat`, `discard_secret_chat`, `send_secret_message`, `send_secret_typing`, `mark_secret_read`. MTProto 2.0 end to end encryption, safe-prime and public value checks, sequence numbers with gap and replay handling, and chat state kept in the session. Incoming messages and state changes reach your handlers as `SecretMessage` and `SecretChatEvent`. Text and service messages only for now, no secret media.
 
-Not done yet: proxy support, CDN downloads.
+- **Proxies**: SOCKS5 (with optional username and password) and HTTP CONNECT. Pass a URL to the client: `Client("me", api_id, api_hash, proxy="socks5://user:pass@127.0.0.1:1080")` or `proxy="http://127.0.0.1:8080"`. The tunnel wraps the plain TCP connection, so the key exchange, the session and secret chats run through it unchanged. A bare `host:port` is read as SOCKS5.
+
+Not done yet: CDN downloads.
 
 ## Below the client
 
@@ -91,6 +93,7 @@ asyncio.run(main())
 | `pygram/crypto` | AES-IGE, MTProto 2.0 key derivation, `pq` factoring, RSA. |
 | `pygram/connection` | TCP transport. |
 | `pygram/secret` | Secret chats: DH checks, message crypto, wire format, chat state. |
+| `pygram/connection` | The framed TCP transport, plus the SOCKS5 and HTTP CONNECT proxies under it. |
 | `pygram/media.py`, `updates.py` | Uploads and downloads, update state and recovery. |
 | `pygram/storage` | File, memory and encrypted session storage. |
 | `compiler` | `update_schema.py` refreshes `schema.tl` from Telegram's schema. |
