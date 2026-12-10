@@ -5,10 +5,10 @@ import asyncio
 import inspect
 import os
 import platform
-from typing import Any, Awaitable, Callable, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, List, Optional, Tuple, Union
 
 from . import LAYER, __version__
-from .connection import Transport
+from .connection import Proxy, Transport, parse_proxy
 from .crypto.srp import compute_check
 from .errors import ConnectionLost, FloodWait, PygramError, RPCError
 from .methods import Methods
@@ -42,7 +42,7 @@ class Client(Methods, SecretChats):
                  phone_number: Optional[str] = None, workdir: str = ".", in_memory: bool = False,
                  test_mode: bool = False, sleep_threshold: int = 10, max_retries: int = 3,
                  server: Optional[Tuple[str, int]] = None, storage: Optional[Storage] = None,
-                 passphrase: str = "",
+                 passphrase: str = "", proxy: Optional[Union[str, Proxy]] = None,
                  device_model: str = "", system_version: str = "", app_version: str = "",
                  lang_code: str = "en", keys=None):
         self.name = name
@@ -54,6 +54,7 @@ class Client(Methods, SecretChats):
         self.sleep_threshold = sleep_threshold
         self.max_retries = max_retries
         self.server = server  # overrides the address of every DC, for tests and proxies
+        self.proxy = parse_proxy(proxy)  # SOCKS5 or HTTP CONNECT tunnel, None for a direct connection
         if storage is None:
             if in_memory:
                 storage = MemoryStorage()
@@ -93,11 +94,11 @@ class Client(Methods, SecretChats):
         host, port = self._address(dc_id)
         key = self.storage.get("auth_key") if self.storage.get("dc_id") == dc_id else None
         if key:
-            t = await Transport.connect(host, port)
+            t = await Transport.connect(host, port, proxy=self.proxy)
             ids = MsgIds()
             self.session = Session(t, key, 0, ids, self._on_raw_update)
         else:
-            t, ids, res = await authorize(host, port, dc_id, keys=self.keys)
+            t, ids, res = await authorize(host, port, dc_id, keys=self.keys, proxy=self.proxy)
             self.storage.set("dc_id", dc_id)
             self.storage.set("auth_key", res.key)
             self.session = Session(t, res.key, res.salt, ids, self._on_raw_update)
