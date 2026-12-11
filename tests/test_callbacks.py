@@ -211,6 +211,8 @@ def test_try_unpack_and_inspection():
     assert menu.byte_size() == len(menu.pack())
     text = menu.pack().split(":", 1)[1]
     assert base64.urlsafe_b64decode(text + "=" * (-len(text) % 4)) == menu.pack_bytes()
+    assert Menu.unpack_bytes(menu.pack_bytes()) == menu
+    assert Order.unpack_bytes(Order(number=5).pack_bytes()) == Order(number=5)
 
 
 def test_copy_and_from_dict():

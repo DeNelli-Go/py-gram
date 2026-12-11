@@ -417,19 +417,28 @@ class CallbackData:
             return None
 
     @classmethod
+    def unpack_bytes(cls, data: Union[bytes, bytearray, memoryview]) -> "CallbackData":
+        """Decode a record produced by :meth:`pack_bytes`."""
+        return cls._from_body(bytes(data))
+
+    @classmethod
     def _decode(cls, text: str) -> "CallbackData":
         padded = text + "=" * (-len(text) % 4)
         try:
             body = base64.b64decode(padded, altchars=b"-_", validate=True)
         except (binascii.Error, ValueError):
             raise CallbackDataError(f"{text!r} is not base64url") from None
+        return cls._from_body(body)
+
+    @classmethod
+    def _from_body(cls, body: bytes) -> "CallbackData":
         fields = list(cls._schema.values())
         bools = [f for f in fields if f.kind == "bool"]
         optionals = [f for f in fields if f.optional]
         start = (len(bools) + 7) // 8
         size = start + (len(optionals) + 7) // 8
         if len(body) < size:
-            raise CallbackDataError(f"{text!r} is too short for {cls.__name__}")
+            raise CallbackDataError(f"the record is too short for {cls.__name__}")
         values: Dict[str, Any] = {}
         for i, item in enumerate(bools):
             values[item.name] = bool(body[i // 8] & (1 << (i % 8)))
