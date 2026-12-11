@@ -211,6 +211,8 @@ class InlineKeyboardMarkup(Object):
         return cls(inline_keyboard=rows)
 
     def to_raw(self):
+        from .callbacks import CallbackData
+
         rows = []
         for row in self.inline_keyboard:
             buttons = []
@@ -220,7 +222,8 @@ class InlineKeyboardMarkup(Object):
                 elif b.switch_inline_query is not None:
                     buttons.append(raw.KeyboardButtonSwitchInline(text=b.text, query=b.switch_inline_query))
                 else:
-                    buttons.append(raw.KeyboardButtonCallback(text=b.text, data=(b.callback_data or "").encode()))
+                    data = b.callback_data.pack() if isinstance(b.callback_data, CallbackData) else b.callback_data
+                    buttons.append(raw.KeyboardButtonCallback(text=b.text, data=(data or "").encode()))
             rows.append(raw.KeyboardButtonRow(buttons=buttons))
         return raw.ReplyInlineMarkup(rows=rows)
 

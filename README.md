@@ -42,11 +42,77 @@ For a bot, pass `bot_token="123:abc"` to `Client`. To call something the friendl
 
 The client sleeps through short `FLOOD_WAIT` errors, follows `*_MIGRATE_n` to the right data center and reopens dropped connections. If the wait is longer than `sleep_threshold`, it raises instead.
 
+## Callback data
+
+A button gets 64 bytes of callback data, and most bots spend them on a string they have to parse again. `CallbackData` declares the fields once, packs them into a small binary record and hands your handler an object.
+
+```python
+import asyncio
+from enum import IntEnum
+
+from pygram import CallbackData, Client, InlineKeyboardButton, InlineKeyboardMarkup, field
+
+
+class Action(IntEnum):
+    LIKE = 1
+    DISLIKE = 2
+
+
+class Vote(CallbackData):
+    prefix = "vote"
+    post_id: int = field(ge=1)
+    action: Action
+    weight: int = field(default=1, ge=1, le=5)
+
+
+async def main():
+    async with Client("me", api_id=12345, api_hash="...") as app:
+        await app.send_message(
+            "me",
+            "Vote for this post",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton(text="Like", callback_data=Vote(post_id=42, action=Action.LIKE)),
+                InlineKeyboardButton(text="Dislike", callback_data=Vote(post_id=42, action=Action.DISLIKE)),
+            ]]),
+        )
+
+        @app.on_callback(Vote)
+        async def vote(query, data):
+            await app.answer_callback_query(query.id, f"{data.action.name.lower()} on {data.post_id}")
+
+        await asyncio.Event().wait()
+
+asyncio.run(main())
+```
+
+`Vote(post_id=42, action=Action.LIKE)` packs to `vote:VAIC`, nine bytes. Numbers go in as varints, booleans take one bit each and an absent optional takes none, so a payload carrying a post id, an action and a weight still leaves most of the 64 bytes free. When a payload would not fit, `pack()` raises `CallbackDataError` with the byte count instead of letting Telegram cut it.
+
+Fields are annotations: `int`, `bool`, `str`, `bytes`, `float`, any `IntEnum`, and `Optional[...]` for something that may be missing. `field()` adds a default and the checks `ge`, `le`, `pattern` and `check`. Values are checked when you build the object and again when a payload comes back, so a payload that is stale, truncated or edited by hand raises instead of reaching your handler.
+
+Three ways to route a callback:
+
+```python
+@app.on_callback(Vote)
+async def any_vote(query, data):
+    await app.answer_callback_query(query.id, "a vote")
+
+@app.on_callback(Vote, action=Action.LIKE)
+async def like(query, data):
+    await app.answer_callback_query(query.id, "liked")
+
+@app.on_callback(prefix="vote")
+async def by_prefix(query, data):
+    await app.answer_callback_query(query.id, "something with the vote prefix")
+```
+
+Outside the decorator, `Vote.filter(action=Action.LIKE)` is a plain predicate for `app.on_update`, `CallbackData.unpack(data)` picks the schema from the prefix, `Vote.try_unpack(data)` returns None instead of raising, and `Vote.from_update(update)` unpacks straight from an update.
+
 ## What works
 
 - **Login**: phone and code, two-step password, bot token.
 - **Methods**: `get_me`, `get_chat`, `send_message`, `edit_message_text`, `delete_messages`, `forward_messages`, `get_history`, `send_location`, `send_contact`, `send_photo`, `send_video`, `send_audio`, `send_voice`, `send_document`, `download_media`, `answer_callback_query`.
 - **Types**: `User`, `Chat`, `Message`, `Photo`, `Document`, `Video`, `Audio`, `Voice`, `Location`, `MessageEntity`, `InlineKeyboardMarkup`, `CallbackQuery`, `Update`.
+- **Callback data**: `CallbackData` schemas with typed fields, varint and bit packing that fits Telegram's 64 bytes, checks on the way in and on the way out, and routing to handlers by schema, field value or prefix.
 - **Media**: chunked upload and download, switching to big-file parts above 10 MB.
 - **Updates**: keeps pts, qts, seq and date, spots gaps in pushed updates, and catches up with `updates.getDifference`.
 - **Sessions**: a SQLite `.session` file, an in-memory store, or an encrypted store (`Client(..., passphrase="...")`, scrypt plus AES-256-GCM).
@@ -96,10 +162,11 @@ asyncio.run(main())
 | `pygram/connection` | The framed TCP transport, plus the SOCKS5 and HTTP CONNECT proxies under it. |
 | `pygram/cdn.py` | CDN reads: file tokens, chunked `getCdnFile`, CTR decryption, reupload. |
 | `pygram/media.py`, `updates.py` | Uploads and downloads, update state and recovery. |
+| `pygram/callbacks.py` | Typed callback_data: schemas, packing, validation and routing. |
 | `pygram/storage` | File, memory and encrypted session storage. |
 | `compiler` | `update_schema.py` refreshes `schema.tl` from Telegram's schema. |
 | `tests` | Unit tests and a fake Telegram server. |
-| `examples` | A ping against data center 2, and a secret chat echo. |
+| `examples` | A ping against data center 2, a secret chat echo, and a keyboard of typed callbacks. |
 
 ## Tests
 

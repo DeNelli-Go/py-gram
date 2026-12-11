@@ -8,6 +8,7 @@ import platform
 from typing import Any, Awaitable, Callable, List, Optional, Tuple, Union
 
 from . import LAYER, __version__
+from .callbacks import callback_filter, parse_callback
 from .connection import Proxy, Transport, parse_proxy
 from .crypto.srp import compute_check
 from .errors import ConnectionLost, FloodWait, PygramError, RPCError
@@ -299,6 +300,22 @@ class Client(Methods, SecretChats):
             return self.add_handler(fn, predicate)
         return deco
 
+    def on_callback(self, schema: Optional[type] = None, prefix: Optional[str] = None, **match: Any):
+        """Decorator: call ``fn(query, data)`` for matching callback queries.
+
+        ``schema`` is a :class:`~pygram.callbacks.CallbackData` subclass, and
+        the handler receives an instance of it instead of the raw string.
+        ``prefix`` matches payloads that start with it, and ``match`` narrows
+        a schema to the given field values.
+        """
+        def deco(fn):
+            async def handler(update):
+                query, data = parse_callback(update)
+                await _call(fn, query, schema.unpack(data) if schema is not None else data)
+            self.add_handler(handler, callback_filter(schema, prefix, **match))
+            return fn
+        return deco
+
     async def _on_raw_update(self, obj) -> None:
         if self.update_tracker.feed(obj) and self.me is not None:
             self._schedule_recovery()
@@ -334,8 +351,8 @@ class Client(Methods, SecretChats):
             return await get_difference(self)
 
 
-async def _call(cb, obj):
-    r = cb(obj)
+async def _call(cb, *args):
+    r = cb(*args)
     if inspect.isawaitable(r):
         await r
 

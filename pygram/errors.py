@@ -37,6 +37,10 @@ class RPCError(PygramError):
         return int(m.group(1)) if m else None
 
 
+class CallbackDataError(PygramError):
+    """A callback payload does not match its schema, or is too long for Telegram."""
+
+
 class FloodWait(RPCError):
     """Telegram asks to wait ``value`` seconds."""
 
