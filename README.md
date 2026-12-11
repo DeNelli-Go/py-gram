@@ -89,6 +89,18 @@ asyncio.run(main())
 
 Fields are annotations: `int`, `bool`, `str`, `bytes`, `float`, any `IntEnum`, and `Optional[...]` for something that may be missing. `field()` adds a default and the checks `ge`, `le`, `pattern` and `check`. Values are checked when you build the object and again when a payload comes back, so a payload that is stale, truncated or edited by hand raises instead of reaching your handler.
 
+`custom_type()` makes a fixed-width field type of your own from an encoder and a decoder, for a colour, a timestamp or anything else you can pack into a few bytes:
+
+```python
+RGB = custom_type("RGB", 3, lambda v: bytes(v), lambda b: tuple(b))
+
+
+class Swatch(CallbackData):
+    prefix = "swatch"
+    colour: RGB
+    label: str = ""
+```
+
 Three ways to route a callback:
 
 ```python

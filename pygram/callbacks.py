@@ -50,6 +50,7 @@ class _Field:
     default: Any = None
     enum: Any = None
     rule: Optional[_Rule] = None
+    custom: Any = None
 
 
 def field(default: Any = _MISSING, *, ge: Any = None, le: Any = None, pattern: Optional[str] = None,
@@ -60,6 +61,38 @@ def field(default: Any = _MISSING, *, ge: Any = None, le: Any = None, pattern: O
         code: str = field(pattern=r"[A-Z]{2}")
     """
     return _Rule(default, ge, le, pattern, check)
+
+
+class CustomField:
+    """A field type of your own, stored as a fixed number of bytes."""
+
+    size: ClassVar[int] = 0
+    check: ClassVar[Optional[Callable[[Any], Any]]] = None
+
+    @staticmethod
+    def encode(value: Any) -> bytes:
+        raise NotImplementedError
+
+    @staticmethod
+    def decode(data: bytes) -> Any:
+        raise NotImplementedError
+
+
+def custom_type(name: str, size: int, encode: Callable[[Any], bytes], decode: Callable[[bytes], Any],
+                check: Optional[Callable[[Any], Any]] = None) -> type:
+    """Build a fixed-width field type from an encoder and a decoder::
+
+        RGB = custom_type("RGB", 3, lambda v: bytes(v), lambda b: tuple(b))
+
+        class Swatch(CallbackData):
+            prefix = "swatch"
+            colour: RGB
+    """
+    if size < 1:
+        raise ValueError("a custom field type needs a size of at least one byte")
+    return type(name, (CustomField,), {"size": size, "encode": staticmethod(encode),
+                                       "decode": staticmethod(decode),
+                                       "check": staticmethod(check) if check is not None else None})
 
 
 def _hints(klass) -> Dict[str, Any]:
@@ -89,11 +122,16 @@ def _make_field(name: str, hint: Any, default: Any) -> _Field:
         optional = True
     kind = _KINDS.get(hint)
     enum_type = None
+    custom_type_class = None
     if kind is None and isinstance(hint, type) and issubclass(hint, enum.IntEnum):
         kind = "enum"
         enum_type = hint
+    if kind is None and isinstance(hint, type) and issubclass(hint, CustomField):
+        kind = "custom"
+        custom_type_class = hint
     if kind is None:
-        raise TypeError(f"callback field {name!r} is {hint!r}; use int, bool, str, bytes, float or an IntEnum")
+        raise TypeError(f"callback field {name!r} is {hint!r}; use int, bool, str, bytes, float, an IntEnum "
+                        "or a custom_type()")
     rule = default if isinstance(default, _Rule) else None
     if rule is not None:
         default = rule.default
@@ -102,13 +140,13 @@ def _make_field(name: str, hint: Any, default: Any) -> _Field:
         if rule.pattern is not None and kind != "str":
             raise TypeError(f"callback field {name!r} takes pattern only when it is a str")
     if default is _MISSING:
-        built = _Field(name, kind, optional, not optional, None, enum_type, rule)
+        built = _Field(name, kind, optional, not optional, None, enum_type, rule, custom_type_class)
     elif default is None:
         if not optional:
             raise TypeError(f"callback field {name!r} is not optional, so its default cannot be None")
-        built = _Field(name, kind, True, False, None, enum_type, rule)
+        built = _Field(name, kind, True, False, None, enum_type, rule, custom_type_class)
     else:
-        built = _Field(name, kind, optional, False, default, enum_type, rule)
+        built = _Field(name, kind, optional, False, default, enum_type, rule, custom_type_class)
         _check_value(built, default)
         _check_rule(built, default)
     return built
@@ -124,6 +162,9 @@ def _check_value(field: _Field, value: Any) -> None:
             names = ", ".join(member.name for member in field.enum)
             raise CallbackDataError(f"{field.name} must be one of {names}, got {value!r}") from None
         return
+    if field.kind == "custom":
+        _run_check(field.name, field.custom.check, value)
+        return
     ok = {
         "int": isinstance(value, int) and not isinstance(value, bool),
         "bool": isinstance(value, bool),
@@ -133,6 +174,17 @@ def _check_value(field: _Field, value: Any) -> None:
     }[field.kind]
     if not ok:
         raise CallbackDataError(f"{field.name} must be {field.kind}, got {type(value).__name__}")
+
+
+def _run_check(name: str, check: Optional[Callable[[Any], Any]], value: Any) -> None:
+    if check is None:
+        return
+    try:
+        passed = check(value)
+    except Exception as error:
+        raise CallbackDataError(f"{name}: {error}") from None
+    if not passed:
+        raise CallbackDataError(f"{name} did not pass its check")
 
 
 def _check_rule(field: _Field, value: Any) -> None:
@@ -145,13 +197,7 @@ def _check_rule(field: _Field, value: Any) -> None:
         raise CallbackDataError(f"{field.name} is {value}, the largest allowed is {rule.le}")
     if rule.pattern is not None and not re.fullmatch(rule.pattern, value):
         raise CallbackDataError(f"{field.name} does not match {rule.pattern!r}")
-    if rule.check is not None:
-        try:
-            passed = rule.check(value)
-        except Exception as error:
-            raise CallbackDataError(f"{field.name}: {error}") from None
-        if not passed:
-            raise CallbackDataError(f"{field.name} did not pass its check")
+    _run_check(field.name, rule.check, value)
 
 
 def _write_varint(out: bytearray, number: int) -> None:
@@ -187,6 +233,12 @@ def _write(out: bytearray, field: _Field, value: Any) -> None:
         _write_varint(out, number * 2 if number >= 0 else -number * 2 - 1)
     elif field.kind == "float":
         out += struct.pack(">d", float(value))
+    elif field.kind == "custom":
+        data = field.custom.encode(value)
+        if len(data) != field.custom.size:
+            raise CallbackDataError(f"{field.name} encoded to {len(data)} bytes, "
+                                    f"{field.custom.__name__} is {field.custom.size}")
+        out += data
     else:
         data = value.encode() if field.kind == "str" else bytes(value)
         _write_varint(out, len(data))
@@ -207,6 +259,14 @@ def _read(body: bytes, pos: int, field: _Field) -> Tuple[Any, int]:
         if pos + 8 > len(body):
             raise CallbackDataError(f"{field.name} needs 8 bytes, the payload has {len(body) - pos}")
         return struct.unpack(">d", body[pos:pos + 8])[0], pos + 8
+    if field.kind == "custom":
+        size = field.custom.size
+        if pos + size > len(body):
+            raise CallbackDataError(f"{field.name} needs {size} bytes, the payload has {len(body) - pos}")
+        try:
+            return field.custom.decode(body[pos:pos + size]), pos + size
+        except Exception as error:
+            raise CallbackDataError(f"{field.name}: {error}") from None
     size, pos = _read_varint(body, pos)
     if pos + size > len(body):
         raise CallbackDataError(f"{field.name} needs {size} bytes, the payload has {len(body) - pos}")

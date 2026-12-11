@@ -1,12 +1,13 @@
 """Typed callback payloads: packing, the 64-byte limit, validation and routing."""
 import asyncio
+from typing import Optional
 import base64
 import enum
 
 import pytest
 
 from pygram import CallbackData, Client, InlineKeyboardButton, InlineKeyboardMarkup
-from pygram.callbacks import callback_filter, field, parse_callback
+from pygram.callbacks import callback_filter, custom_type, field, parse_callback
 from pygram.errors import CallbackDataError
 from pygram.raw import functions, types
 from pygram.types import Update
@@ -223,6 +224,46 @@ def test_a_schema_inherits_fields():
     poke = Poke(user_id=1, target=2)
     assert set(poke.to_dict()) == {"user_id", "target"}
     assert Poke.unpack(poke.pack()) == poke
+
+
+RGB = custom_type("RGB", 3, lambda v: bytes(v), lambda b: tuple(b),
+                  check=lambda v: len(v) == 3 and all(0 <= c <= 255 for c in v))
+
+
+class Swatch(CallbackData):
+    prefix = "swatch"
+    colour: RGB
+    label: str = ""
+
+
+class BrokenCodec(CallbackData):
+    prefix = "broken"
+    thing: custom_type("Bad", 4, lambda v: b"\x00", lambda b: 0)
+
+
+def test_custom_types_round_trip():
+    swatch = Swatch(colour=(255, 128, 0), label="orange")
+    parsed = Swatch.unpack(swatch.pack())
+    assert parsed.colour == (255, 128, 0) and parsed.label == "orange"
+    assert len(Swatch(colour=(1, 2, 3)).pack_bytes()) == 4
+
+
+def test_custom_types_check_their_values():
+    with pytest.raises(CallbackDataError):
+        Swatch(colour=(1, 2))
+    with pytest.raises(CallbackDataError):
+        Swatch(colour=(1, 2, 300))
+    with pytest.raises(CallbackDataError):
+        BrokenCodec(thing=1).pack()
+
+
+def test_a_custom_type_can_be_optional():
+    class Swatch2(CallbackData):
+        prefix = "swatch2"
+        colour: Optional[RGB] = None
+
+    assert Swatch2.unpack(Swatch2().pack()).colour is None
+    assert Swatch2.unpack(Swatch2(colour=(1, 2, 3)).pack()).colour == (1, 2, 3)
 
 
 def test_filter_matches_schema_and_field_values():
