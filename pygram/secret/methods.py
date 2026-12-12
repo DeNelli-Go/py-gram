@@ -11,7 +11,7 @@ from ..raw import functions, types as raw
 from .chat import Chat, DuplicateError, GapError, State, AbortError
 from .crypt import BadMessageError
 from .dh import BadDHError
-from .wire import Action, UnsupportedError
+from .wire import Action, Media, UnsupportedError
 
 STORE_KEY = "secret_chats"
 
@@ -27,6 +27,7 @@ class SecretMessage:
     ttl: int = 0
     silent: bool = False
     has_media: bool = False
+    media: Optional[Media] = None
     reply_to_id: int = 0
     service: Optional[Action] = None
 
@@ -139,6 +140,49 @@ class SecretChats:
         self._secret_save()
         return rid
 
+    async def send_secret_file(self, chat_id: int, source, *, file_name: Optional[str] = None,
+                               mime_type: str = "application/octet-stream", caption: str = "",
+                               ttl: int = 0, reply_to_message_id: int = 0, silent: bool = False) -> int:
+        """Send a file into a ready secret chat in one call.
+
+        The bytes are encrypted here with a fresh one-time key, uploaded part
+        by part, and the message body carries the key so only the peer can
+        open it.
+        """
+        import hashlib
+
+        from ..media import PART, read_source
+        from .files import FileEncryptor, fingerprint_signed, new_file_key
+        from .wire import Media
+
+        c = self.get_secret_chat(chat_id)
+        data, name = read_source(source, file_name)
+        file_key = new_file_key()
+        enc = FileEncryptor(file_key)
+        parts = [enc.write(data[i:i + PART]) for i in range(0, len(data), PART)]
+        tail = enc.close()
+        if tail:
+            parts.append(tail)
+        file_id = int.from_bytes(os.urandom(8), "little", signed=True)
+        digest = hashlib.md5()
+        for i, chunk in enumerate(parts):
+            digest.update(chunk)
+            ok = await self.invoke(functions.upload.SaveFilePart(
+                file_id=file_id, file_part=i, bytes=chunk))
+            if not ok:
+                raise PygramError(f"the server refused part {i} of {name!r}")
+        uploaded = raw.InputEncryptedFileUploaded(
+            id=file_id, parts=len(parts), md5_checksum=digest.hexdigest(),
+            key_fingerprint=fingerprint_signed(file_key.fingerprint))
+        media = Media(kind="document", key=file_key.key, iv=file_key.iv, size=len(data),
+                      mime_type=mime_type, file_name=name, caption=caption)
+        payload, rid = c.seal_media(media, caption, ttl, reply_to_message_id, silent)
+        await self.invoke(functions.messages.SendEncryptedFile(
+            peer=self._input_chat(c), random_id=rid, data=payload, file=uploaded,
+            silent=silent or None))
+        self._secret_save()
+        return rid
+
     async def send_secret_action(self, chat_id: int, action: Action) -> int:
         """Send a service message (typing, read receipts, ttl, resend, ...)."""
         c = self.get_secret_chat(chat_id)
@@ -220,4 +264,5 @@ class SecretChats:
         self._secret_save()
         await self._dispatch(SecretMessage(
             chat_id=c.id, random_id=d.random_id, date=m.date, text=d.text, ttl=d.ttl,
-            silent=d.silent, has_media=d.has_media, reply_to_id=d.reply_to_id, service=d.service))
+            silent=d.silent, has_media=d.has_media, media=d.media,
+            reply_to_id=d.reply_to_id, service=d.service))
