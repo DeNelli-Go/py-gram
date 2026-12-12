@@ -14,7 +14,7 @@ from urllib.parse import unquote, urlsplit
 
 from ..errors import ConnectionLost
 
-DEFAULT_PORTS = {"socks5": 1080, "http": 8080}
+DEFAULT_PORTS = {"socks5": 1080, "http": 8080, "https": 443}
 
 # SOCKS5 reply codes, RFC 1928 section 6
 REPLIES = {
@@ -114,8 +114,11 @@ class HttpProxy(Proxy):
 
     scheme = "http"
 
+    async def _connect(self):
+        return await asyncio.open_connection(self.host, self.port)
+
     async def _open(self, host: str, port: int):
-        r, w = await asyncio.open_connection(self.host, self.port)
+        r, w = await self._connect()
         target = f"{host}:{port}"
         lines = [f"CONNECT {target} HTTP/1.1", f"Host: {target}", "Proxy-Connection: keep-alive"]
         if self.username is not None:
@@ -143,6 +146,28 @@ class HttpProxy(Proxy):
         except ConnectionLost:
             w.close()
             raise
+
+
+class HttpsProxy(HttpProxy):
+    """A proxy reached over TLS, with the usual CONNECT tunnel inside it.
+
+    The certificate is verified against the system trust store by default;
+    pass ssl_context to use your own.
+    """
+
+    scheme = "https"
+
+    def __init__(self, host: str, port: Optional[int] = None, username: Optional[str] = None,
+                 password: Optional[str] = None, ssl_context=None):
+        super().__init__(host, port, username, password)
+        self.ssl_context = ssl_context
+
+    async def _connect(self):
+        import ssl as _ssl
+
+        context = self.ssl_context if self.ssl_context is not None else _ssl.create_default_context()
+        return await asyncio.open_connection(self.host, self.port, ssl=context,
+                                             server_hostname=self.host)
 
 
 def socks_address(host: str) -> bytes:
@@ -180,7 +205,7 @@ def parse_proxy(value: Union[str, Proxy, Tuple[str, int], None]) -> Optional[Pro
     elif scheme == "http":
         cls = HttpProxy
     elif scheme == "https":
-        raise ValueError("https proxies are not supported yet, use http:// or socks5://")
+        cls = HttpsProxy
     else:
         raise ValueError(f"unsupported proxy scheme {scheme!r}")
     if not parts.hostname:
