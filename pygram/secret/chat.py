@@ -171,6 +171,15 @@ class Chat:
         payload = self.seal(lambda i, o: text_message(i, o, random_id, text, ttl, reply_to, silent))
         return payload, random_id
 
+    def seal_media(self, media, text: str = "", ttl: int = 0, reply_to: int = 0,
+                   silent: bool = False) -> tuple:
+        """Serialize and encrypt a message carrying a file or photo."""
+        import os
+        from .wire import media_message
+        random_id = int.from_bytes(os.urandom(8), "little", signed=True)
+        payload = self.seal(lambda i, o: media_message(i, o, random_id, text, media, ttl, reply_to, silent))
+        return payload, random_id
+
     def seal_service(self, action: Action) -> tuple:
         """Serialize and encrypt a service message; returns (payload, random_id)."""
         import os
