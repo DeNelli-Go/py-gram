@@ -10,6 +10,10 @@ ID_MESSAGE45 = 0x36B091DE
 ID_MESSAGE17 = 0x204D3878
 ID_SERVICE17 = 0x73164160
 ID_MEDIA_EMPTY = 0x3DED6320
+ID_MEDIA_DOCUMENT = 0x6ABD9782
+ID_MEDIA_PHOTO = 0xF1FA8D78
+ID_ATTR_FILENAME = 0x15590068
+ID_ATTR_IMAGE_SIZE = 0x0C493C74
 ID_VECTOR = 0x1CB5C415
 
 FLAG_MEDIA = 1 << 9
@@ -33,6 +37,32 @@ ID_ACT_REQUEST_KEY = 0xC3D34584
 ID_ACT_ACCEPT_KEY = 0x3B03B4FE
 ID_ACT_ABORT_KEY = 0x8B1A2299
 ID_ACT_COMMIT_KEY = 0x61D4D15E
+
+
+@dataclass
+class Media:
+    """A decryptedMessageMedia: what a secret chat message carries besides text.
+
+    The key and iv are the one-time file key from pygram.secret.files; the
+    ciphertext itself never travels in the message, only its address does.
+    """
+    kind: str
+    key: bytes
+    iv: bytes
+    size: int
+    mime_type: str = ""
+    file_name: str = ""
+    caption: str = ""
+    thumb: bytes = b""
+    thumb_w: int = 0
+    thumb_h: int = 0
+    w: int = 0
+    h: int = 0
+
+    @property
+    def fingerprint(self) -> int:
+        from .files import file_fingerprint
+        return file_fingerprint(self.key, self.iv)
 
 
 class UnsupportedError(ValueError):
@@ -70,6 +100,7 @@ class Decoded:
     ttl: int = 0
     silent: bool = False
     has_media: bool = False
+    media: Optional[Media] = None
     reply_to_id: int = 0
     service: Optional[Action] = None
 
@@ -148,6 +179,118 @@ def wrap_layer(in_seq: int, out_seq: int, inner: bytes) -> bytes:
     return bytes(w.b) + inner
 
 
+def _write_attributes(w: "_Writer", m: Media) -> None:
+    attrs = []
+    if m.kind == "document" and m.file_name:
+        attrs.append(ID_ATTR_FILENAME)
+    if m.kind == "photo":
+        attrs.append(ID_ATTR_IMAGE_SIZE)
+    w.u32(ID_VECTOR)
+    w.u32(len(attrs))
+    for aid in attrs:
+        w.u32(aid)
+        if aid == ID_ATTR_FILENAME:
+            w.bytes(m.file_name.encode())
+        else:
+            w.i32(m.w)
+            w.i32(m.h)
+
+
+def _write_media(w: "_Writer", m: Media) -> None:
+    if m.kind == "document":
+        w.u32(ID_MEDIA_DOCUMENT)
+        w.bytes(m.thumb)
+        w.i32(m.thumb_w)
+        w.bytes(m.mime_type.encode())
+        w.i64(m.size)
+        w.bytes(m.key)
+        w.bytes(m.iv)
+        _write_attributes(w, m)
+        w.bytes(m.caption.encode())
+    elif m.kind == "photo":
+        w.u32(ID_MEDIA_PHOTO)
+        w.bytes(m.thumb)
+        w.i32(m.thumb_w)
+        w.i32(m.thumb_h)
+        w.i32(m.w)
+        w.i32(m.h)
+        w.i32(m.size)
+        w.bytes(m.key)
+        w.bytes(m.iv)
+        w.bytes(m.caption.encode())
+    elif m.kind == "empty":
+        w.u32(ID_MEDIA_EMPTY)
+    else:
+        raise UnsupportedError(f"unknown media kind {m.kind!r}")
+
+
+def _read_attributes(r: "_Reader") -> dict:
+    if r.u32() != ID_VECTOR:
+        raise BadMessageError("expected a vector of document attributes")
+    out = {"file_name": "", "w": 0, "h": 0}
+    for _ in range(r.u32()):
+        aid = r.u32()
+        if aid == ID_ATTR_FILENAME:
+            out["file_name"] = r.bytes().decode(errors="replace")
+        elif aid == ID_ATTR_IMAGE_SIZE:
+            out["w"], out["h"] = r.i32(), r.i32()
+        else:
+            raise UnsupportedError(f"unknown document attribute {aid:#x}")
+    return out
+
+
+def _read_media(r: "_Reader") -> Media:
+    mid = r.u32()
+    if mid == ID_MEDIA_EMPTY:
+        return Media(kind="empty", key=b"", iv=b"", size=0)
+    if mid == ID_MEDIA_DOCUMENT:
+        thumb = r.bytes()
+        thumb_w = r.i32()
+        mime = r.bytes().decode(errors="replace")
+        size = r.i64()
+        key = r.bytes()
+        iv = r.bytes()
+        attrs = _read_attributes(r)
+        caption = r.bytes().decode(errors="replace")
+        return Media(kind="document", key=key, iv=iv, size=size, mime_type=mime,
+                     file_name=attrs["file_name"], caption=caption,
+                     thumb=thumb, thumb_w=thumb_w, w=attrs["w"], h=attrs["h"])
+    if mid == ID_MEDIA_PHOTO:
+        thumb = r.bytes()
+        thumb_w = r.i32()
+        thumb_h = r.i32()
+        width = r.i32()
+        height = r.i32()
+        size = r.i32()
+        key = r.bytes()
+        iv = r.bytes()
+        caption = r.bytes().decode(errors="replace")
+        return Media(kind="photo", key=key, iv=iv, size=size, caption=caption,
+                     thumb=thumb, thumb_w=thumb_w, thumb_h=thumb_h, w=width, h=height)
+    raise UnsupportedError(f"unknown media constructor {mid:#x}")
+
+
+def media_message(in_seq: int, out_seq: int, random_id: int, text: str,
+                  media: Media, ttl: int = 0, reply_to: int = 0,
+                  silent: bool = False) -> bytes:
+    """Serialize a decryptedMessageLayer holding a file or photo."""
+    w = _Writer()
+    w.u32(ID_MESSAGE73)
+    flags = FLAG_MEDIA
+    if silent:
+        flags |= FLAG_SILENT
+    if reply_to:
+        flags |= FLAG_REPLY
+    w.i32(flags)
+    w.i64(random_id)
+    w.i32(ttl)
+    w.bytes(text.encode())
+    _write_media(w, media)
+    if reply_to:
+        w.i64(reply_to)
+    return wrap_layer(in_seq, out_seq, bytes(w.b))
+
+
 def text_message(in_seq: int, out_seq: int, random_id: int, text: str,
                  ttl: int = 0, reply_to: int = 0, silent: bool = False) -> bytes:
     """Serialize a decryptedMessageLayer holding a plain text message."""
@@ -216,9 +359,14 @@ def parse(b: bytes) -> Decoded:
         d.silent = bool(flags & FLAG_SILENT)
         if flags & FLAG_MEDIA:
             d.has_media = True
-            return d  # media, entities and what follows are not decoded
+            d.media = _read_media(r)
         if flags & FLAG_ENTITIES:
-            return d
+            if r.u32() != ID_VECTOR:
+                raise BadMessageError("expected a vector of entities")
+            for _ in range(r.u32()):
+                r.i32()
+                r.i32()
+                r.bytes()
         if flags & FLAG_VIA_BOT:
             r.bytes()
         if flags & FLAG_REPLY:
