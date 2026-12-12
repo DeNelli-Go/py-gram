@@ -178,7 +178,7 @@ asyncio.run(main())
 | `pygram/storage` | File, memory and encrypted session storage. |
 | `compiler` | `update_schema.py` refreshes `schema.tl` from Telegram's schema. |
 | `tests` | Unit tests and a fake Telegram server. |
-| `examples` | A ping against data center 2, a secret chat echo, and a keyboard of typed callbacks. |
+| `examples` | A ping against data center 2, a secret chat echo, a secret chat file sender (`secret_file.py`), and a keyboard of typed callbacks. |
 
 ## Tests
 
