@@ -55,6 +55,12 @@ def file_fingerprint(key: bytes, iv: bytes) -> int:
     return FileKey(key, iv).fingerprint
 
 
+def fingerprint_signed(value: int) -> int:
+    """The wire carries the fingerprint as a signed int32."""
+    value &= 0xFFFFFFFF
+    return value - (1 << 32) if value >= (1 << 31) else value
+
+
 class IgeStream:
     """Infinite garble extension over a stream.
 
