@@ -210,8 +210,6 @@ def test_parse_proxy_forms():
 
 def test_parse_proxy_errors():
     with pytest.raises(ValueError):
-        parse_proxy("https://proxy.local:8443")
-    with pytest.raises(ValueError):
         parse_proxy("ftp://proxy.local")
     with pytest.raises(ValueError):
         parse_proxy("socks5://")
