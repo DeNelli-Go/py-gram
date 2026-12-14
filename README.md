@@ -161,6 +161,32 @@ asyncio.run(main())
 
 `session.invoke` returns the decoded result. It raises `RPCError` (or `FloodWait`) when Telegram answers with an error, and `ConnectionLost` if the connection drops.
 
+## Application framework
+
+`pygram.ext` is a python-telegram-bot style layer over the client: handlers, filters, contexts and an application that owns the run loop.
+
+```python
+from pygram.ext import Application, CommandHandler, MessageHandler, filters
+
+async def start(update, context):
+    await context.reply("hi")
+
+async def echo(update, context):
+    await update.message.reply_text(update.message.text)
+
+app = Application.builder().token(TOKEN).api_id(API_ID).api_hash(API_HASH).build()
+app.add_handler(CommandHandler("start", start))
+app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, echo))
+app.run()
+```
+
+- `CommandHandler("start", cb)` matches `/start`, `/start@bot` and fills `context.args`.
+- `MessageHandler(filter, cb)` runs for messages the filter accepts; `CallbackQueryHandler(cb, pattern=...)` for button presses.
+- `filters` has `TEXT`, `COMMAND`, `PHOTO`, `DOCUMENT`, `VIDEO`, `VOICE`, `AUDIO`, `LOCATION`, `CONTACT`, `REPLY`, `SERVICE`, `PRIVATE`, `GROUP`, `CHANNEL`, `ALL`, plus `Regex`, `User` and `Chat`, and they combine with `&`, `|` and `~`.
+- Handlers live in numbered groups: within a group the first match wins, and every group runs.
+- `context` carries `args`, `chat_data`, `user_data`, `bot_data`, `bot` (the client) and `reply()`.
+- `examples/application_bot.py` is a working bot on top of it.
+
 ## Layout
 
 | Path | What it is |

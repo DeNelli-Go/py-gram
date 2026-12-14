@@ -231,6 +231,13 @@ class InlineKeyboardMarkup(Object):
 class CallbackQuery(Object):
     _attrs = ("id", "from_user", "message", "data", "chat_instance")
 
+    async def answer(self, text: Optional[str] = None, **kwargs):
+        """Acknowledge this button press, optionally with a toast."""
+        client = getattr(self, "_client", None)
+        if client is None:
+            raise RuntimeError("this callback query is not attached to a client")
+        return await client.answer_callback_query(self.id, text, **kwargs)
+
     @classmethod
     def from_raw(cls, q, users=(), chats=()) -> "CallbackQuery":
         return cls(id=q.query_id, from_user=Chat.from_peer(raw.PeerUser(user_id=q.user_id), users),
@@ -243,6 +250,13 @@ class Message(Object):
     _attrs = ("id", "date", "edit_date", "chat", "from_user", "text", "caption", "entities", "caption_entities",
               "photo", "document", "video", "audio", "voice", "location", "contact", "reply_markup",
               "reply_to_message_id", "via_bot", "service")
+
+    async def reply_text(self, text: str, **kwargs):
+        """Reply to this message with text."""
+        client = getattr(self, "_client", None)
+        if client is None:
+            raise RuntimeError("this message is not attached to a client")
+        return await client.send_message(self.chat.id, text, reply_to_message_id=self.id, **kwargs)
 
     @classmethod
     def from_raw(cls, m, users=(), chats=()) -> "Message":
