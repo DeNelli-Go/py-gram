@@ -75,3 +75,19 @@ def test_update_folding():
                                     chat_instance=1, data=b"go")
     u2 = Update.from_raw(cb, [user()])
     assert u2.callback_query.data == "go" and u2.callback_query.from_user.username == "ada"
+
+
+def test_message_without_entities_parses():
+    from pygram.raw import types as raw
+
+    m = raw.Message(id=1, peer_id=raw.PeerUser(user_id=9), date=0, message="hi", from_id=raw.PeerUser(user_id=9),
+                    entities=None, reply_markup=None, reply_to=None, via_bot_id=None, media=None)
+    out = Update.from_raw(raw.UpdateNewMessage(message=m, pts=1, pts_count=1), [raw.User(id=9, access_hash=1)])
+    assert out.message.text == "hi" and out.message.entities is None
+
+
+def test_inline_keyboard_button_takes_text_positionally():
+    markup = InlineKeyboardMarkup([[InlineKeyboardButton("a", callback_data="x:1")]])
+    button = markup.inline_keyboard[0][0]
+    assert button.text == "a" and button.callback_data == "x:1"
+    assert markup.to_raw().rows[0].buttons[0].data == b"x:1"

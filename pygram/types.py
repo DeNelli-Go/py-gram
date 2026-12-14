@@ -192,6 +192,11 @@ class Contact(Object):
 class InlineKeyboardButton(Object):
     _attrs = ("text", "url", "callback_data", "switch_inline_query")
 
+    def __init__(self, text: str = "", callback_data: Optional[str] = None, url: Optional[str] = None,
+                 switch_inline_query: Optional[str] = None, **kw: Any):
+        super().__init__(text=text, callback_data=callback_data, url=url,
+                         switch_inline_query=switch_inline_query, **kw)
+
     @classmethod
     def from_raw(cls, b) -> "InlineKeyboardButton":
         return cls(text=b.text, url=getattr(b, "url", None),
@@ -267,7 +272,7 @@ class Message(Object):
         if isinstance(media, raw.MessageMediaPhoto) and isinstance(media.photo, raw.Photo):
             kw["photo"] = Photo.from_raw(media.photo)
             kw["caption"] = m.message or None
-            kw["caption_entities"] = [MessageEntity.from_raw(e) for e in m.entities] or None
+            kw["caption_entities"] = [MessageEntity.from_raw(e) for e in (m.entities or ())] or None
         elif isinstance(media, raw.MessageMediaDocument) and isinstance(media.document, raw.Document):
             doc = media.document
             kinds = {type(a).__name__ for a in doc.attributes}
@@ -280,14 +285,14 @@ class Message(Object):
             else:
                 kw["document"] = Document.from_raw(doc)
             kw["caption"] = m.message or None
-            kw["caption_entities"] = [MessageEntity.from_raw(e) for e in m.entities] or None
+            kw["caption_entities"] = [MessageEntity.from_raw(e) for e in (m.entities or ())] or None
         elif isinstance(media, raw.MessageMediaGeo):
             kw["location"] = Location.from_raw(media.geo)
         elif isinstance(media, raw.MessageMediaContact):
             kw["contact"] = Contact.from_raw(media)
         else:
             kw["text"] = m.message or None
-            kw["entities"] = [MessageEntity.from_raw(e) for e in m.entities] or None
+            kw["entities"] = [MessageEntity.from_raw(e) for e in (m.entities or ())] or None
         from_user = None
         if m.from_id is not None:
             from_user = Chat.from_peer(m.from_id, users, chats)
