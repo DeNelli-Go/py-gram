@@ -245,8 +245,13 @@ class CallbackQuery(Object):
 
     @classmethod
     def from_raw(cls, q, users=(), chats=()) -> "CallbackQuery":
+        message = None
+        if getattr(q, "message", None):
+            message = Message.from_raw(q.message, users, chats)
+        elif getattr(q, "msg_id", None) is not None:
+            message = Message(id=q.msg_id, date=0, chat=Chat.from_peer(q.peer, users, chats))
         return cls(id=q.query_id, from_user=Chat.from_peer(raw.PeerUser(user_id=q.user_id), users),
-                   message=Message.from_raw(q.message, users, chats) if getattr(q, "message", None) else None,
+                   message=message,
                    data=q.data.decode(errors="replace") if getattr(q, "data", None) else None,
                    chat_instance=str(getattr(q, "chat_instance", "")))
 

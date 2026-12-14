@@ -1,6 +1,6 @@
 """High-level type folding from raw TL objects, and keyboard round trips."""
 from pygram.raw import types as raw
-from pygram.types import (Audio, Chat, Document, InlineKeyboardButton, InlineKeyboardMarkup,
+from pygram.types import (Audio, CallbackQuery, Chat, Document, InlineKeyboardButton, InlineKeyboardMarkup,
                           Location, Message, Photo, Update, User, Video, Voice)
 
 
@@ -91,3 +91,11 @@ def test_inline_keyboard_button_takes_text_positionally():
     button = markup.inline_keyboard[0][0]
     assert button.text == "a" and button.callback_data == "x:1"
     assert markup.to_raw().rows[0].buttons[0].data == b"x:1"
+
+
+def test_bot_callback_query_gets_a_message_stub():
+    q = raw.UpdateBotCallbackQuery(query_id=11, user_id=9, peer=raw.PeerUser(user_id=9), msg_id=42,
+                                   chat_instance=7, data=b"count:up")
+    out = CallbackQuery.from_raw(q, [raw.User(id=9, access_hash=1)])
+    assert out.message is not None and out.message.id == 42 and out.message.chat.id == 9
+    assert out.data == "count:up" and out.id == 11
