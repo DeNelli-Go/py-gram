@@ -75,6 +75,7 @@ class Client(Methods, SecretChats):
         self.dc_id = 0
         self.me: Optional[types.User] = None
         self._handlers: List[Tuple[Handler, Optional[Callable[[Any], bool]]]] = []
+        self._peers: Dict[int, Tuple[str, int, int]] = {}  # peer id seen in updates -> (kind, id, access_hash)
         self._initialised = False
         self._lock = asyncio.Lock()
         self._tasks: set = set()
@@ -283,6 +284,12 @@ class Client(Methods, SecretChats):
             raise PygramError(f"cannot resolve {chat_id!r}")
         if chat_id == self.storage.get("user_id"):
             return types.InputPeerSelf()
+        seen = self._peers.get(chat_id)
+        if seen is not None:
+            kind, peer_id, access_hash = seen
+            if kind == "channel":
+                return types.InputPeerChannel(channel_id=peer_id, access_hash=access_hash)
+            return types.InputPeerUser(user_id=peer_id, access_hash=access_hash)
         if chat_id < 0:
             return types.InputPeerChat(chat_id=-chat_id)
         raise PygramError("a bare user id needs an access hash; pass a username or an InputPeer")
@@ -317,9 +324,20 @@ class Client(Methods, SecretChats):
         return deco
 
     async def _on_raw_update(self, obj) -> None:
+        self._remember_peers(obj)
         if self.update_tracker.feed(obj) and self.me is not None:
             self._schedule_recovery()
         await self._dispatch(obj)
+
+    def _remember_peers(self, obj) -> None:
+        """Keep the access hashes that arrive with each update, so a bare id can be answered."""
+        for u in getattr(obj, "users", None) or ():
+            if isinstance(u, types.User) and getattr(u, "access_hash", None) is not None:
+                self._peers[u.id] = ("user", u.id, u.access_hash)
+        for c in getattr(obj, "chats", None) or ():
+            if isinstance(c, types.Channel) and getattr(c, "access_hash", None) is not None:
+                self._peers[-1000000000000 - c.id] = ("channel", c.id, c.access_hash)
+                self._peers[c.id] = ("channel", c.id, c.access_hash)
 
     async def _dispatch(self, obj) -> None:
         await self._secret_update(obj)
