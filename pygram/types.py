@@ -259,7 +259,7 @@ class CallbackQuery(Object):
 class Message(Object):
     _attrs = ("id", "date", "edit_date", "chat", "from_user", "text", "caption", "entities", "caption_entities",
               "photo", "document", "video", "audio", "voice", "location", "contact", "reply_markup",
-              "reply_to_message_id", "via_bot", "service")
+              "reply_to_message_id", "via_bot", "service", "out")
 
     async def reply_text(self, text: str, **kwargs):
         """Reply to this message with text."""
@@ -304,7 +304,7 @@ class Message(Object):
             from_user = Chat.from_peer(m.from_id, users, chats)
         elif chat.type == "private":
             from_user = chat
-        return cls(id=m.id, date=m.date, edit_date=m.edit_date, chat=chat,
+        return cls(id=m.id, date=m.date, edit_date=m.edit_date, chat=chat, out=bool(getattr(m, "out", False)),
                    from_user=from_user, reply_markup=InlineKeyboardMarkup.from_raw(m.reply_markup)
                    if isinstance(m.reply_markup, raw.ReplyInlineMarkup) else None,
                    reply_to_message_id=m.reply_to.reply_to_msg_id if m.reply_to else None,

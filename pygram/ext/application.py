@@ -17,8 +17,10 @@ ErrorCallback = Callable[[Any, Any, BaseException], Any]
 class Application:
     """Owns the client, the handlers and the dispatch loop."""
 
-    def __init__(self, client: Client, *, error_handler: Optional[ErrorCallback] = None):
+    def __init__(self, client: Client, *, error_handler: Optional[ErrorCallback] = None,
+                 handle_own_messages: bool = False):
         self.client = client
+        self.handle_own_messages = handle_own_messages
         self.chat_data: Dict[str, Any] = {}
         self.user_data: Dict[str, Any] = {}
         self.bot_data: Dict[str, Any] = {}
@@ -64,7 +66,16 @@ class Application:
         await self.process_update(update)
 
     async def process_update(self, update: Any) -> None:
-        """Run one update through the handlers, group by group."""
+        """Run one update through the handlers, group by group.
+
+        A message this account sent comes back as an update too, and answering
+        it would make the bot talk to itself, so it is dropped unless
+        ``handle_own_messages`` asks for it.
+        """
+        if update.message is not None and update.message.out and not self.handle_own_messages:
+            return
+        if update.edited_message is not None and update.edited_message.out and not self.handle_own_messages:
+            return
         if update.message is not None:
             update.message._client = self.client
         if update.callback_query is not None and update.callback_query.message is not None:

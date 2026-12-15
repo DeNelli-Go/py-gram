@@ -249,3 +249,35 @@ async def test_deep_link_filter_and_context_payload():
     await app.process_update(message("/start promo"))
     await app.process_update(message("/start"))
     assert seen == {"payload": "promo"}
+
+
+@pytest.mark.asyncio
+async def test_the_bot_does_not_answer_its_own_message():
+    app = make_app()
+    seen = []
+
+    async def echo(update, context):
+        seen.append(update.message.text)
+
+    app.add_handler(MessageHandler(filters.TEXT, echo))
+    own = message("Usage: /echo <text>")
+    own.message.out = True
+    await app.process_update(own)
+    await app.process_update(message("hello"))
+    assert seen == ["hello"]
+
+
+@pytest.mark.asyncio
+async def test_own_messages_can_be_handled_when_asked_for():
+    app = make_app()
+    app.handle_own_messages = True
+    seen = []
+
+    async def echo(update, context):
+        seen.append(update.message.text)
+
+    app.add_handler(MessageHandler(filters.TEXT, echo))
+    own = message("hello")
+    own.message.out = True
+    await app.process_update(own)
+    assert seen == ["hello"]
