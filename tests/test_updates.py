@@ -5,7 +5,7 @@ import pytest
 from pygram import Client
 from pygram.raw import functions, types
 from pygram.storage import MemoryStorage
-from pygram.updates import UpdateTracker
+from pygram.updates import SeenUpdates, UpdateTracker
 
 from .fake_server import FakeServer
 
@@ -141,4 +141,75 @@ async def test_pushed_gap_triggers_recovery(server):
             break
         await asyncio.sleep(0.02)
     assert len(calls) == 1  # the gap made the client fetch the difference itself
+    await app.disconnect()
+
+
+def test_seen_updates_keeps_the_newest_and_forgets_the_oldest():
+    seen = SeenUpdates(capacity=2)
+    first = types.UpdateNewMessage(message=msg(1), pts=1, pts_count=1)
+    second = types.UpdateNewMessage(message=msg(2), pts=2, pts_count=1)
+    third = types.UpdateNewMessage(message=msg(3), pts=3, pts_count=1)
+    assert seen.accept(first) and seen.accept(second)
+    assert not seen.accept(first)
+    assert seen.accept(third)
+    assert len(seen) == 2
+    assert first in seen and third in seen and second not in seen
+
+
+def test_seen_updates_tells_two_chats_apart():
+    seen = SeenUpdates()
+    here = types.UpdateNewMessage(message=msg(4), pts=1, pts_count=1)
+    elsewhere = types.UpdateNewMessage(
+        message=types.Message(id=4, peer_id=types.PeerChannel(channel_id=99), from_id=None, message="hi",
+                              media=None, entities=[], reply_markup=None, reply_to=None, date=1,
+                              edit_date=None, via_bot_id=None),
+        pts=1, pts_count=1)
+    assert seen.accept(here) and seen.accept(elsewhere)
+
+
+def test_seen_updates_accepts_an_update_without_an_identity():
+    seen = SeenUpdates()
+    anonymous = types.UpdateUserStatus(user_id=9, status=types.UserStatusOnline(expires=1))
+    assert seen.accept(anonymous) and seen.accept(anonymous)
+
+
+async def test_pushed_update_is_dispatched_once_when_it_is_pushed_again(server):
+    app = await logged_in(server)
+    seen = []
+    app.add_handler(seen.append)
+    update = types.UpdateNewMessage(message=msg(7), pts=6, pts_count=1)
+    await app._dispatch(types.UpdatesCombined(updates=[update], users=[], chats=[], date=2, seq_start=1, seq=1))
+    await app._dispatch(update)
+    await asyncio.sleep(0.05)
+    assert len(seen) == 1
+    await app.disconnect()
+
+
+async def test_container_hands_over_every_update_it_carries(server):
+    app = await logged_in(server)
+    seen = []
+    app.add_handler(seen.append)
+    await app._dispatch(types.UpdatesCombined(
+        updates=[types.UpdateNewMessage(message=msg(1), pts=1, pts_count=1),
+                 types.UpdateUserStatus(user_id=9, status=types.UserStatusOnline(expires=1))],
+        users=[], chats=[], date=2, seq_start=1, seq=1))
+    await asyncio.sleep(0.05)
+    assert [type(u).__name__ for u in seen] == ["UpdateNewMessage", "UpdateUserStatus"]
+    await app.disconnect()
+
+
+async def test_recovery_does_not_repeat_a_message_that_already_arrived(server):
+    app = await logged_in(server)
+    seen = []
+    app.add_handler(seen.append)
+    app.update_tracker.state.pts = 5
+    await app._dispatch(types.UpdatesCombined(
+        updates=[types.UpdateNewMessage(message=msg(9), pts=6, pts_count=1)],
+        users=[], chats=[], date=2, seq_start=1, seq=1))
+    server.handlers[functions.updates.GetDifference] = lambda r: types.updates.Difference(
+        new_messages=[msg(9), msg(10, "new")], new_encrypted_messages=[], other_updates=[],
+        chats=[], users=[], state=state(pts=10, date=140, seq=6))
+    assert await app.recover_updates() == 2
+    await asyncio.sleep(0.05)
+    assert [u.message.id for u in seen] == [9, 10]
     await app.disconnect()

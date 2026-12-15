@@ -9,8 +9,9 @@ stream resumes from the server's fresh state.
 from __future__ import annotations
 
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, List, Optional, Tuple
 
 from .raw import functions, types
 
@@ -19,6 +20,88 @@ if TYPE_CHECKING:  # pragma: no cover
     from .storage import Storage
 
 _TOO_LONG_RETRIES = 3
+_DEFAULT_SEEN = 1024
+
+
+def peer_key(peer: Any) -> Optional[Tuple[str, int]]:
+    """Name and id of a peer, whatever constructor carried it."""
+    for name in ("user_id", "chat_id", "channel_id"):
+        value = getattr(peer, name, None)
+        if value is not None:
+            return (name, value)
+    return None
+
+
+def update_key(update: Any) -> Optional[Tuple[Any, ...]]:
+    """What makes a replayed update the same update as one already handled.
+
+    Messages and button presses carry their own identity, so a copy that comes
+    back through ``updates.getDifference`` answers with the same key. Everything
+    else falls back to the counter that moved it, and an update with no identity
+    at all is never treated as a repeat.
+    """
+    message = getattr(update, "message", None)
+    if message is not None:
+        message_id = getattr(message, "id", None)
+        if message_id is not None:
+            return (type(update).__name__, peer_key(getattr(message, "peer_id", None)), message_id)
+    query_id = getattr(update, "query_id", None)
+    if query_id is not None:
+        return (type(update).__name__, query_id)
+    deleted = getattr(update, "id", None)
+    if isinstance(deleted, (list, tuple)):
+        return (type(update).__name__, peer_key(getattr(update, "peer", None)),
+                getattr(update, "channel_id", None), tuple(deleted))
+    pts = getattr(update, "pts", None)
+    if pts is not None:
+        return (type(update).__name__, pts, getattr(update, "pts_count", None))
+    return None
+
+
+class SeenUpdates:
+    """The updates already handed to the handlers, newest last.
+
+    A reconnect replays whatever the server believes was missed, and the replay
+    can include an update that was dispatched just before the connection went
+    away. Keeping the last few hundred updates by their own identity stops a
+    handler from answering the same message twice.
+    """
+
+    def __init__(self, capacity: int = _DEFAULT_SEEN):
+        self.capacity = capacity
+        self._seen: "OrderedDict[Tuple[Any, ...], None]" = OrderedDict()
+
+    def __len__(self) -> int:
+        return len(self._seen)
+
+    def __contains__(self, update: Any) -> bool:
+        key = update_key(update)
+        return key is not None and key in self._seen
+
+    def accept(self, update: Any) -> bool:
+        """True the first time an update is offered, False for a repeat."""
+        key = update_key(update)
+        if key is None:
+            return True
+        if key in self._seen:
+            self._seen.move_to_end(key)
+            return False
+        self._seen[key] = None
+        while len(self._seen) > self.capacity:
+            self._seen.popitem(last=False)
+        return True
+
+    def clear(self) -> None:
+        self._seen.clear()
+
+
+def expand(update: Any) -> List[Any]:
+    """The single updates inside a container, in the order the server sent them."""
+    if isinstance(update, (types.Updates, types.UpdatesCombined)):
+        return list(update.updates)
+    if isinstance(update, types.UpdateShort):
+        return [update.update]
+    return [update]
 
 
 @dataclass

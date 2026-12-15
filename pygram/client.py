@@ -17,7 +17,7 @@ from .raw import functions, types
 from .secret.methods import SecretChats
 from .session import MsgIds, Session, authorize
 from .storage import EncryptedStorage, FileStorage, MemoryStorage, Storage
-from .updates import UpdateTracker, get_difference
+from .updates import SeenUpdates, UpdateTracker, expand, get_difference
 
 DC_ADDRESSES = {
     1: ("149.154.175.53", 443),
@@ -81,6 +81,7 @@ class Client(Methods, SecretChats):
         self._tasks: set = set()
         self._secret_init()
         self.update_tracker = UpdateTracker(self.storage)
+        self.seen_updates = SeenUpdates()
         self._recovering = False
 
     # ---- connection ----
@@ -340,13 +341,17 @@ class Client(Methods, SecretChats):
                 self._peers[c.id] = ("channel", c.id, c.access_hash)
 
     async def _dispatch(self, obj) -> None:
-        await self._secret_update(obj)
-        for cb, pred in list(self._handlers):
-            if pred is not None and not pred(obj):
+        """Hand one pushed or replayed update to the handlers, once."""
+        for update in expand(obj):
+            if not self.seen_updates.accept(update):
                 continue
-            t = asyncio.get_running_loop().create_task(_call(cb, obj))
-            self._tasks.add(t)
-            t.add_done_callback(self._tasks.discard)
+            await self._secret_update(update)
+            for cb, pred in list(self._handlers):
+                if pred is not None and not pred(update):
+                    continue
+                t = asyncio.get_running_loop().create_task(_call(cb, update))
+                self._tasks.add(t)
+                t.add_done_callback(self._tasks.discard)
 
     def _schedule_recovery(self) -> None:
         if self._recovering:
