@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from typing import Any, Callable, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 from .. import types
 from ..client import Client
 from .context import Context
 from .conversations import ConversationHandler
-from .handlers import Handler
+from .handlers import CommandHandler, Handler
 
 ErrorCallback = Callable[[Any, Any, BaseException], Any]
 
@@ -82,6 +82,29 @@ class Application:
                         raise
                     await self._error_handler(update, context, exc)
                 break
+
+    def command_list(self) -> List[Tuple[str, str]]:
+        """Every command the application listens for, with its description."""
+        found: Dict[str, str] = {}
+        for handler in self.all_handlers():
+            if isinstance(handler, CommandHandler):
+                for name in handler.commands:
+                    found.setdefault(name, handler.description)
+        return list(found.items())
+
+    def help_text(self, header: str = "") -> str:
+        """The commands as one message, one ``/name - description`` per line."""
+        lines = [f"/{name} - {text}" if text else f"/{name}" for name, text in self.command_list()]
+        return "\n".join(([header] if header else []) + lines)
+
+    def add_help_handler(self, command: Union[str, Sequence[str]] = "help", header: str = "",
+                         description: str = "Show this help") -> Handler:
+        """Answer a command with :meth:`help_text`, built when the command arrives."""
+
+        async def send_help(update: Any, context: Any) -> Any:
+            await context.reply(self.help_text(header))
+
+        return self.add_handler(CommandHandler(command, send_help, description=description))
 
     async def initialize(self) -> None:
         await self.client.start()

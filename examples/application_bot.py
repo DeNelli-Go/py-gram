@@ -17,11 +17,11 @@ def counter_markup(n):
 
 
 async def start(update, context):
+    payload = context.start_payload
+    if payload:
+        await context.reply(f"Opened from a link that asked for {payload}. Try /count or /id.")
+        return
     await context.reply("Hi. Try /count, /echo hello, /id or /help.")
-
-
-async def help_command(update, context):
-    await context.reply("/start\n/help\n/echo <text>\n/id\n/count")
 
 
 async def echo(update, context):
@@ -64,13 +64,13 @@ def main():
         .session("application-bot") \
         .error_handler(on_error) \
         .build()
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("help", help_command))
-    app.add_handler(CommandHandler("echo", echo))
-    app.add_handler(CommandHandler("id", whoami))
-    app.add_handler(CommandHandler("count", count))
+    app.add_handler(CommandHandler("start", start, description="Say hello"))
+    app.add_handler(CommandHandler("echo", echo, description="Repeat what follows the command"))
+    app.add_handler(CommandHandler("id", whoami, description="Show this chat and your user id"))
+    app.add_handler(CommandHandler("count", count, description="A counter with buttons"))
     app.add_handler(CallbackQueryHandler(press, pattern=r"^count:"))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, echo))
+    app.add_help_handler(header="Py-Gram demo bot")
     print("listening")
     app.run()
 

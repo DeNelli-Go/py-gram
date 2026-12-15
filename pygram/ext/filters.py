@@ -67,6 +67,15 @@ def _text(message: Any) -> Optional[str]:
     return getattr(message, "text", None)
 
 
+def start_payload(message: Any) -> Optional[str]:
+    """What followed a ``t.me/<bot>?start=<payload>`` link, if this is one."""
+    text = _text(message) or ""
+    head, _, rest = text.partition(" ")
+    if head.split("@", 1)[0] != "/start":
+        return None
+    return rest.strip() or None
+
+
 ALL = _Func(lambda m: True, "ALL")
 TEXT = _Func(lambda m: bool(_text(m)), "TEXT")
 CAPTION = _Func(lambda m: bool(getattr(m, "caption", None)), "CAPTION")
@@ -79,6 +88,7 @@ AUDIO = _Func(lambda m: getattr(m, "audio", None) is not None, "AUDIO")
 LOCATION = _Func(lambda m: getattr(m, "location", None) is not None, "LOCATION")
 CONTACT = _Func(lambda m: getattr(m, "contact", None) is not None, "CONTACT")
 REPLY = _Func(lambda m: getattr(m, "reply_to_message_id", None) is not None, "REPLY")
+DEEP_LINK = _Func(lambda m: start_payload(m) is not None, "deep_link")
 SERVICE = _Func(lambda m: bool(getattr(m, "service", None)), "SERVICE")
 PRIVATE = _Func(lambda m: getattr(getattr(m, "chat", None), "type", None) == "private", "PRIVATE")
 GROUP = _Func(lambda m: getattr(getattr(m, "chat", None), "type", None) in ("group", "supergroup"), "GROUP")

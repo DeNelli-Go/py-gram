@@ -22,7 +22,8 @@ class Handler:
         return await self.callback(update, context)
 
 
-def _split_command(text: str) -> tuple[str, list[str]]:
+def split_command(text: str) -> tuple[str, list[str]]:
+    """The command name and its arguments, with the ``@bot`` suffix dropped."""
     head, *rest = text[1:].split(" ", 1)
     name = head.split("@", 1)[0].lower()
     args = rest[0].split() if rest and rest[0].strip() else []
@@ -33,12 +34,13 @@ class CommandHandler(Handler):
     """Handle ``/name`` messages; ``command`` may be one name or several."""
 
     def __init__(self, command: Union[str, Sequence[str]], callback: Callback,
-                 filters: Optional[BaseFilter] = None):
+                 filters: Optional[BaseFilter] = None, description: str = ""):
         super().__init__(callback)
         if isinstance(command, str):
             command = [command]
         self.commands = [c.lower().lstrip("/") for c in command]
         self.filters = filters
+        self.description = description
 
     def check_update(self, update: Any, context: Any) -> bool:
         message = getattr(update, "message", None)
@@ -47,7 +49,7 @@ class CommandHandler(Handler):
             return False
         if self.filters is not None and not self.filters(message):
             return False
-        name, args = _split_command(text)
+        name, args = split_command(text)
         if name not in self.commands:
             return False
         context.args = args

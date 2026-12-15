@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from .filters import start_payload
+
 if TYPE_CHECKING:  # pragma: no cover
     from ..client import Client
     from .application import Application
@@ -24,6 +26,11 @@ class Context:
         self.error: Optional[BaseException] = None
         self.conversation: Optional["Conversation"] = None
         self._conversation_step: Optional[Any] = None
+
+    @property
+    def start_payload(self) -> Optional[str]:
+        """The payload of a ``t.me/<bot>?start=<payload>`` deep link, if this update is one."""
+        return start_payload(getattr(self.update, "message", None))
 
     @property
     def bot(self) -> "Client":

@@ -4,8 +4,8 @@ import pytest
 
 from pygram import types
 from pygram.client import Client
-from pygram.ext import (Application, CallbackQueryHandler, CommandHandler, Context, MessageHandler,
-                        TypeHandler, filters)
+from pygram.ext import (Application, CallbackQueryHandler, CommandHandler, Context, ConversationHandler,
+                        MessageHandler, TypeHandler, filters)
 
 
 def make_app():
@@ -171,3 +171,81 @@ def test_filters_combine():
 def test_builder_needs_a_token():
     with pytest.raises(ValueError):
         Application.builder().api_id(1).api_hash("x").build()
+
+
+@pytest.mark.asyncio
+async def test_help_text_lists_commands_with_their_descriptions():
+    app = make_app()
+    app.add_handler(CommandHandler("start", lambda u, c: None, description="Say hello"))
+    app.add_handler(CommandHandler(["echo", "say"], lambda u, c: None, description="Repeat text"))
+    app.add_handler(CommandHandler("quiet", lambda u, c: None))
+    app.add_help_handler(header="Demo bot")
+    assert app.help_text("Demo bot").splitlines() == [
+        "Demo bot",
+        "/start - Say hello",
+        "/echo - Repeat text",
+        "/say - Repeat text",
+        "/quiet",
+        "/help - Show this help",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_help_handler_answers_with_the_command_list(monkeypatch):
+    app = make_app()
+    sent = {}
+
+    async def fake_send(chat_id, text, **kwargs):
+        sent["text"] = text
+
+    monkeypatch.setattr(app.client, "send_message", fake_send)
+    app.add_handler(CommandHandler("start", lambda u, c: None, description="Say hello"))
+    app.add_help_handler()
+    await app.process_update(message("/help"))
+    assert sent["text"].splitlines() == ["/start - Say hello", "/help - Show this help"]
+
+
+@pytest.mark.asyncio
+async def test_help_reaches_into_a_conversation(monkeypatch):
+    app = make_app()
+    sent = {}
+
+    async def fake_send(chat_id, text, **kwargs):
+        sent["text"] = text
+
+    monkeypatch.setattr(app.client, "send_message", fake_send)
+
+    async def entry(update, context):
+        return "name"
+
+    app.add_handler(ConversationHandler(
+        entry_points=[CommandHandler("signup", entry, description="Sign up")],
+        states={"name": [MessageHandler(filters.TEXT, lambda u, c: None)]},
+        fallbacks=[CommandHandler("cancel", lambda u, c: None, description="Stop")]))
+    app.add_help_handler()
+    await app.process_update(message("/help"))
+    assert sent["text"].splitlines() == ["/signup - Sign up", "/cancel - Stop", "/help - Show this help"]
+
+
+def test_deep_link_payload_is_read_from_a_start_command():
+    payload = filters.start_payload(types.Message(id=1, date=0, text="/start ref42",
+                                                  chat=types.Chat(id=5, type="private")))
+    assert payload == "ref42"
+    assert filters.start_payload(types.Message(id=1, date=0, text="/start",
+                                               chat=types.Chat(id=5, type="private"))) is None
+    assert filters.start_payload(types.Message(id=1, date=0, text="/startled",
+                                               chat=types.Chat(id=5, type="private"))) is None
+
+
+@pytest.mark.asyncio
+async def test_deep_link_filter_and_context_payload():
+    app = make_app()
+    seen = {}
+
+    async def opened(update, context):
+        seen["payload"] = context.start_payload
+
+    app.add_handler(MessageHandler(filters.DEEP_LINK, opened))
+    await app.process_update(message("/start promo"))
+    await app.process_update(message("/start"))
+    assert seen == {"payload": "promo"}

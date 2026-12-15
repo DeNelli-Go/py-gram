@@ -182,9 +182,11 @@ app.run()
 
 - `CommandHandler("start", cb)` matches `/start`, `/start@bot` and fills `context.args`.
 - `MessageHandler(filter, cb)` runs for messages the filter accepts; `CallbackQueryHandler(cb, pattern=...)` for button presses.
-- `filters` has `TEXT`, `COMMAND`, `PHOTO`, `DOCUMENT`, `VIDEO`, `VOICE`, `AUDIO`, `LOCATION`, `CONTACT`, `REPLY`, `SERVICE`, `PRIVATE`, `GROUP`, `CHANNEL`, `ALL`, plus `Regex`, `User` and `Chat`, and they combine with `&`, `|` and `~`.
+- `filters` has `TEXT`, `COMMAND`, `PHOTO`, `DOCUMENT`, `VIDEO`, `VOICE`, `AUDIO`, `LOCATION`, `CONTACT`, `REPLY`, `SERVICE`, `DEEP_LINK`, `PRIVATE`, `GROUP`, `CHANNEL`, `ALL`, plus `Regex`, `User` and `Chat`, and they combine with `&`, `|` and `~`.
 - Handlers live in numbered groups: within a group the first match wins, and every group runs.
 - `context` carries `args`, `chat_data`, `user_data`, `bot_data`, `bot` (the client) and `reply()`.
+- Give a command a `description` and `app.add_help_handler()` answers `/help` with the list, built from every handler including the ones a conversation owns.
+- A `t.me/<bot>?start=<payload>` link arrives as `/start <payload>`: read it with `context.start_payload`, or match it with `filters.DEEP_LINK`.
 - `examples/application_bot.py` is a working bot on top of it.
 
 ### Conversation state
