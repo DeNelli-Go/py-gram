@@ -298,10 +298,13 @@ class Message(Object):
         else:
             kw["text"] = m.message or None
             kw["entities"] = [MessageEntity.from_raw(e) for e in (m.entities or ())] or None
+        chat = Chat.from_peer(m.peer_id, users, chats)
         from_user = None
         if m.from_id is not None:
             from_user = Chat.from_peer(m.from_id, users, chats)
-        return cls(id=m.id, date=m.date, edit_date=m.edit_date, chat=Chat.from_peer(m.peer_id, users, chats),
+        elif chat.type == "private":
+            from_user = chat
+        return cls(id=m.id, date=m.date, edit_date=m.edit_date, chat=chat,
                    from_user=from_user, reply_markup=InlineKeyboardMarkup.from_raw(m.reply_markup)
                    if isinstance(m.reply_markup, raw.ReplyInlineMarkup) else None,
                    reply_to_message_id=m.reply_to.reply_to_msg_id if m.reply_to else None,

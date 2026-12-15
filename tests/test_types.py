@@ -99,3 +99,18 @@ def test_bot_callback_query_gets_a_message_stub():
     out = CallbackQuery.from_raw(q, [raw.User(id=9, access_hash=1)])
     assert out.message is not None and out.message.id == 42 and out.message.chat.id == 9
     assert out.data == "count:up" and out.id == 11
+
+
+def test_a_private_chat_message_comes_from_the_chat_itself():
+    bare = raw.Message(id=43, peer_id=raw.PeerUser(user_id=5), from_id=None, message="/id", media=None,
+                       entities=[], reply_markup=None, reply_to=None, date=1700000000, edit_date=None,
+                       via_bot_id=None)
+    m = Message.from_raw(bare)
+    assert m.chat.id == 5 and m.from_user is not None and m.from_user.id == 5
+
+
+def test_a_group_message_without_a_sender_has_no_from_user():
+    bare = raw.Message(id=44, peer_id=raw.PeerChat(chat_id=9), from_id=None, message="hi", media=None,
+                       entities=[], reply_markup=None, reply_to=None, date=1700000000, edit_date=None,
+                       via_bot_id=None)
+    assert Message.from_raw(bare).from_user is None
