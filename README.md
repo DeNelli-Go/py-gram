@@ -187,6 +187,34 @@ app.run()
 - `context` carries `args`, `chat_data`, `user_data`, `bot_data`, `bot` (the client) and `reply()`.
 - `examples/application_bot.py` is a working bot on top of it.
 
+### Conversation state
+
+`ConversationHandler` keeps a chat inside a sequence of steps. A step answers with the name of the state to move to, `END` to finish, or nothing to stay where it is.
+
+```python
+from pygram.ext import END, ConversationHandler
+
+async def ask_name(update, context):
+    await context.reply("What is your name?")
+    return "name"
+
+async def save_name(update, context):
+    context.conversation.data["name"] = update.message.text
+    await context.reply(f"Saved {update.message.text}.")
+    return END
+
+app.add_handler(ConversationHandler(
+    entry_points=[CommandHandler("signup", ask_name)],
+    states={"name": [MessageHandler(filters.TEXT & ~filters.COMMAND, save_name)]},
+    fallbacks=[CommandHandler("cancel", cancel)],
+))
+```
+
+- `context.conversation.data` is a plain dict that lives as long as the conversation does, so a later step can read what an earlier one stored.
+- While a conversation is open, its own steps and its fallbacks see the updates it collects; every other update reaches the handlers as usual.
+- `per_chat` (the default) keeps one conversation per chat and `per_user` one per user; both together keep one per user inside a chat.
+- `examples/conversation_bot.py` is a signup flow built on it.
+
 ## Layout
 
 | Path | What it is |
@@ -204,7 +232,7 @@ app.run()
 | `pygram/storage` | File, memory and encrypted session storage. |
 | `compiler` | `update_schema.py` refreshes `schema.tl` from Telegram's schema. |
 | `tests` | Unit tests and a fake Telegram server. |
-| `examples` | A ping against data center 2, a secret chat echo, a secret chat file sender (`secret_file.py`), and a keyboard of typed callbacks. |
+| `examples` | A ping against data center 2, a secret chat echo, a secret chat file sender (`secret_file.py`), a keyboard of typed callbacks, a bot on the application layer (`application_bot.py`) and a conversation flow (`conversation_bot.py`). |
 
 ## Tests
 

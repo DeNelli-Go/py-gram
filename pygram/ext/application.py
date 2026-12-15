@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from .. import types
 from ..client import Client
 from .context import Context
+from .conversations import ConversationHandler
 from .handlers import Handler
 
 ErrorCallback = Callable[[Any, Any, BaseException], Any]
@@ -38,6 +39,23 @@ class Application:
 
     def handlers(self) -> Dict[int, List[Handler]]:
         return {group: list(items) for group, items in self._handlers.items()}
+
+    def all_handlers(self) -> List[Handler]:
+        """Every handler, including the ones a conversation owns."""
+        found: List[Handler] = []
+
+        def walk(handlers: Iterable[Handler]) -> None:
+            for handler in handlers:
+                found.append(handler)
+                if isinstance(handler, ConversationHandler):
+                    walk(handler.entry_points)
+                    for step in handler.states.values():
+                        walk(step)
+                    walk(handler.fallbacks)
+
+        for group in sorted(self._handlers):
+            walk(self._handlers[group])
+        return found
 
     async def _on_raw_update(self, raw_update: Any) -> None:
         update = types.Update.from_raw(raw_update)
@@ -77,6 +95,9 @@ class Application:
         asyncio.run(self.run_polling())
 
     async def shutdown(self) -> None:
+        for handler in self.all_handlers():
+            if isinstance(handler, ConversationHandler):
+                handler.reset()
         await self.client.stop()
 
 

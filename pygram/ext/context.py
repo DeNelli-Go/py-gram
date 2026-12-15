@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 if TYPE_CHECKING:  # pragma: no cover
     from ..client import Client
     from .application import Application
+    from .conversations import Conversation
 
 
 class Context:
@@ -21,6 +22,8 @@ class Context:
         self.update = update
         self.args: List[str] = []
         self.error: Optional[BaseException] = None
+        self.conversation: Optional["Conversation"] = None
+        self._conversation_step: Optional[Any] = None
 
     @property
     def bot(self) -> "Client":
